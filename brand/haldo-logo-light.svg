@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 498 140" width="996" height="280">
+  <style>@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&amp;display=swap');
+  text{font-family:'Space Grotesk','Arial',sans-serif;font-weight:700;letter-spacing:-6px}</style>
+  <g transform="translate(18 18) scale(6) translate(-1.5 -0.5)" fill="none" stroke="#0B0B0D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="12" r="4.5"/><path d="M12 12h10M18 12v4M21.5 12v3"/></g>
+  <text x="182" y="123" font-size="118" fill="#0B0B0D">Haldo</text>
+</svg>
