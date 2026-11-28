@@ -112,6 +112,6 @@ Tips: hide the browser bar (full-screen with F11), use a clean demo delivery wit
 - Clients can leave notes pinned to a timecode on videos.
 - GitHub repos transfer to the client automatically when they pay.
 - One link per project: the client approves by name and pays with Stripe.
-- Planned pricing (not final): Solo $0 + 2% per paid delivery, Pro $19/mo, Agency $49/mo.
+- Pricing: first paid delivery free, then 2% per paid delivery, capped at $25. No monthly plans.
 
 **Don't claim yet:** Vercel/Netlify/domain transfers (manual for now), automatic Figma ownership transfer, or user numbers or testimonials (there are none yet).
