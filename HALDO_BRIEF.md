@@ -173,7 +173,7 @@ On Windows, ffmpeg is installed via winget, which puts it on PATH.
   - a mock browser at `haldo.app/h/brewline-website`
   - paying removes the watermark, unlocks the sealed rows, ticks the steps and drops confetti
 - **Client chat:** a fake conversation that ends on "Seen".
-- **Pricing:** first paid delivery free, then 2% per paid delivery capped at $25 (Stripe fee separate). Fee calculator under the plans.
+- **Pricing:** first paid delivery free, then 3% per paid delivery capped at $25 (Stripe fee separate). Fee calculator under the plans.
 - **FAQ:** 4 one-line answers.
 - **Signup:** an early-access form that POSTs to `/waitlist`.
 
