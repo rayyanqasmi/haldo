@@ -1,7 +1,6 @@
-// Builds the public website (haldo.app) as a static folder for Netlify: out/
+// Builds the public website (haldo.app) as a static folder for Cloudflare Pages: out/
 //   node tools/build-static.js
 // - wraps landing.html in a full HTML document with favicons and share previews
-// - switches the early-access form to Netlify Forms (no server needed)
 // - generates favicons and the share image from brand/haldo-app-icon.png and brand/haldo-logo-dark.png (needs ffmpeg)
 const fs = require('fs');
 const path = require('path');
@@ -17,23 +16,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 let page = fs.readFileSync(path.join(ROOT, 'landing.html'), 'utf8');
 
-// Netlify Forms: the form must be in the HTML with data-netlify and a form-name field.
-const formBefore = '<form class="wl" id="wl" novalidate>';
-if (!page.includes(formBefore)) throw new Error('early-access form not found in landing.html');
-page = page.replace(
-  formBefore,
-  '<form class="wl" id="wl" name="early-access" method="POST" data-netlify="true" netlify-honeypot="company" novalidate>' +
-    '<input type="hidden" name="form-name" value="early-access">' +
-    '<p hidden><label>Leave this empty <input name="company"></label></p>'
-);
-page = page.replace('<input id="wl-email" type="email"', '<input id="wl-email" name="email" type="email"');
-
-const fetchBefore = "const r = await fetch('/waitlist', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({email: email.value.trim(), source: 'landing'})});";
-if (!page.includes(fetchBefore)) throw new Error('waitlist fetch not found in landing.html');
-page = page.replace(
-  fetchBefore,
-  "const r = await fetch('/', {method:'POST', headers:{'content-type':'application/x-www-form-urlencoded'}, body: new URLSearchParams({'form-name':'early-access', email: email.value.trim(), company: ''}).toString()});"
-);
+// The early-access form posts JSON to /waitlist, handled by functions/waitlist.js on Cloudflare Pages.
 page = page.replace("'Signups only work on the live Haldo site. This page is a preview.'", "'That didn\\'t go through. Check your connection and try again.'");
 
 const head = `<!doctype html>

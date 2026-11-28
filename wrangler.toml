@@ -1,0 +1,9 @@
+# Cloudflare Pages project for haldo.app (the marketing site).
+#   node tools/build-static.js && npx wrangler pages deploy
+name = "haldo"
+pages_build_output_dir = "out"
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "WAITLIST"
+id = "f0be8cd778a84b83b61e35ef5325f38d"
