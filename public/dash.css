@@ -240,3 +240,15 @@
 .auth-card form + form { margin-top: 8px; }
 .auth-alt { text-align: center; }
 .hint-line a { color: var(--muted); }
+
+/* log in / sign up: card in the middle of the screen, heading and text centred */
+.authbody { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; }
+.auth { width: 100%; max-width: 400px; margin: 0 auto; padding: 32px 16px; }
+.auth-card h1, .auth-card > p { text-align: center; }
+.auth-card .hint-line { text-align: left; }
+.auth-err, .auth-ok { text-align: center; }
+
+.btn-google { background: #fff; color: #1f1f1f; gap: 10px; margin-top: 18px; text-decoration: none; }
+.btn-google:hover { background: #f1f1f1; }
+.or { display: flex; align-items: center; gap: 10px; margin: 18px 0 2px; color: var(--muted); font: 12px var(--mono); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }

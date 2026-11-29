@@ -18,6 +18,7 @@ import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry,
 import { markPaidAndHandOver, log } from './handover.js';
 import { proxy } from './proxy.js';
 import { sendVerify, sendReset } from './email.js';
+import { googleEnabled, googleStart, googleFinish } from './google.js';
 
 const { readiness, isMedia } = roles;
 const { validateDelivery } = validate;
@@ -255,25 +256,52 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     return sessionCookie(t, url);
   };
 
+  const google = googleEnabled(env);
+  // ---- Continue with Google ----
+  if (GET && p === '/auth/google') {
+    if (!google) return redirect('/login');
+    const { location, cookie } = await googleStart(env, DASH_URL, safeNext(url.searchParams.get('next') || '/'), url.protocol === 'https:');
+    return redirect(location, { 'set-cookie': cookie });
+  }
+  if (GET && p === '/auth/google/callback') {
+    const clear = `haldo_oauth=; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=0${sec(url)}`;
+    if (!google || !(await db.allow('g:' + clientIp(req), 20, 10 * 60e3))) return redirect('/login', { 'set-cookie': clear });
+    let g;
+    try {
+      g = await googleFinish(env, DASH_URL, url, cookies(req).haldo_oauth);
+    } catch (e) {
+      return html(400, dash.authPage({ mode: 'login', google, error: e.message }), { 'set-cookie': clear });
+    }
+    let u = await db.userByEmail(g.email);
+    const isNew = !u;
+    if (!u) u = await db.createUser({ email: g.email, name: g.name, passwordHash: null });
+    // Google has confirmed this person owns the email.
+    if (!u.verified) await db.updateUser(u.id, (x) => (x.verified = true));
+    const h = new Headers({ location: isNew ? '/?welcome=1' : safeNext(g.next) });
+    h.append('set-cookie', await startSession(u.id));
+    h.append('set-cookie', clear);
+    return new Response(null, { status: 303, headers: h });
+  }
+
   // ---- log in / sign up / log out ----
   if (p === '/login' || p === '/signup') {
     const mode = p.slice(1);
-    if (GET) return (await currentUser()) ? redirect('/') : html(200, dash.authPage({ mode, next: url.searchParams.get('next') || '' }));
+    if (GET) return (await currentUser()) ? redirect('/') : html(200, dash.authPage({ mode, google, next: url.searchParams.get('next') || '' }));
     if (!POST) return html(405, views.message('Not allowed', ''));
     const f = await form(req);
     const ip = clientIp(req);
     if (mode === 'login') {
       const email = normEmail(f.email);
       if (!(await db.allow('l:' + ip, 10, 10 * 60e3)) || !(await db.allow('e:' + email, 10, 10 * 60e3)))
-        return html(429, dash.authPage({ mode, values: { email }, next: f.next, error: 'Too many attempts. Wait a few minutes and try again.' }));
+        return html(429, dash.authPage({ mode, google, values: { email }, next: f.next, error: 'Too many attempts. Wait a few minutes and try again.' }));
       const u = await db.userWithHash(email);
       const ok = await verifyPassword(String(f.password || ''), u?.passwordHash);
-      if (!u || !ok) return html(401, dash.authPage({ mode, values: { email }, next: f.next, error: 'Wrong email or password.' }));
+      if (!u || !ok) return html(401, dash.authPage({ mode, google, values: { email }, next: f.next, error: u && !u.passwordHash ? 'This account uses Continue with Google. Use that button, or reset your password to add one.' : 'Wrong email or password.' }));
       return redirect(safeNext(f.next), { 'set-cookie': await startSession(u.id) });
     }
     const { values, errors } = checkSignup(f);
     if (!Object.keys(errors).length && (await db.userByEmail(values.email))) errors.email = 'There is already an account with this email. Log in instead.';
-    if (Object.keys(errors).length) return html(422, dash.authPage({ mode, values, errors }));
+    if (Object.keys(errors).length) return html(422, dash.authPage({ mode, google, values, errors }));
     if (!(await db.allow('s:' + ip, 5, 60 * 60e3))) return html(429, dash.authPage({ mode, values, error: 'Too many sign-ups from this network. Try again in an hour.' }));
     const u = await db.createUser({ email: values.email, name: values.name, passwordHash: await hashPassword(String(f.password)) });
     if (!u) return html(422, dash.authPage({ mode, values, errors: { email: 'There is already an account with this email. Log in instead.' } }));
