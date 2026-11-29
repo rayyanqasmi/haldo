@@ -89,6 +89,9 @@ const signupLimit = auth.limiter(5, 60 * 60e3);
 // Behind a host's proxy the socket address is the proxy; the first X-Forwarded-For hop is the client.
 const clientIp = (req) => (PROD && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
 const COOKIE = 'haldo_preview';
+// Behind the Cloudflare Worker (dashboard.haldo.app -> Hugging Face) the real host arrives in X-Forwarded-Host.
+const TRUST_FWD_HOST = process.env.TRUST_FORWARDED_HOST === '1';
+const hostOf = (req) => String((TRUST_FWD_HOST && req.headers['x-forwarded-host']) || req.headers.host || '').toLowerCase();
 
 // ---------- helpers ----------
 const send = (res, status, html, headers = {}) => {
@@ -183,7 +186,7 @@ async function handle(req, res) {
     return res.end(fs.readFileSync(path.join(__dirname, file)));
   }
   // dashboard.haldo.app: the freelancer's app. Client links (/h/...) still work there too.
-  const host = String(req.headers.host || '').toLowerCase();
+  const host = hostOf(req);
   if ((host === DASH_HOST || host.startsWith('dashboard.')) && !p.startsWith('/h/')) return dashboard(req, res, url);
   if (p === '/' || p === '/favicon.ico') {
     if (p === '/favicon.ico' && cookies(req)[COOKIE]) return previewFallback(req, res, p);
@@ -384,7 +387,7 @@ async function dashboard(req, res, url) {
   if (POST && req.headers.origin && req.headers.origin !== 'null') {
     let ok = false;
     try {
-      ok = new URL(req.headers.origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+      ok = new URL(req.headers.origin).host.toLowerCase() === hostOf(req);
     } catch {}
     if (!ok) return send(res, 403, views.message('Blocked', 'That form came from another site.'));
   }

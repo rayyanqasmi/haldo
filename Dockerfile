@@ -10,7 +10,7 @@ COPY . .
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    DATA_DIR=/var/data
+    DATA_DIR=/tmp/haldo
 EXPOSE 3000
 
 CMD ["node", "start.js"]

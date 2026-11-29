@@ -1,0 +1,16 @@
+# Cloudflare Worker: dashboard.haldo.app + pay.haldo.app -> the Haldo server on Hugging Face.
+#   cd worker && npx wrangler deploy
+#   npx wrangler secret put HF_TOKEN   (a Hugging Face read token; type it yourself)
+name = "haldo-proxy"
+main = "haldo-proxy.js"
+compatibility_date = "2026-11-01"
+routes = [
+  { pattern = "dashboard.haldo.app", custom_domain = true },
+  { pattern = "pay.haldo.app", custom_domain = true },
+]
+
+[vars]
+ORIGIN = "https://HF_USER-haldo.hf.space"
+
+[triggers]
+crons = ["*/30 * * * *"]
