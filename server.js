@@ -39,8 +39,14 @@ function queueWatermark(handoffId, name) {
   const out = files.wmName(name, f.kind);
   setWm({ status: 'processing', file: out });
   watermark
-    .enqueue(() => watermark.burn(files.pathFor(handoffId, 'preview', name), files.pathFor(handoffId, 'preview-wm', out), f.kind))
-    .then(() => setWm({ status: 'ready', file: out }))
+    .enqueue(async () => {
+      if (!(await files.ensureLocal(handoffId, 'preview', name))) throw new Error('the original upload is missing');
+      return watermark.burn(files.pathFor(handoffId, 'preview', name), files.pathFor(handoffId, 'preview-wm', out), f.kind);
+    })
+    .then(() => {
+      files.backup(handoffId, 'preview-wm', out);
+      setWm({ status: 'ready', file: out });
+    })
     .catch((e) => {
       console.error(`Watermark failed for ${name}:`, e.message);
       setWm({ status: 'failed', file: out, error: `Couldn’t process this file (${e.message.slice(0, 160)}).` });

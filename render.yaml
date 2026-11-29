@@ -1,21 +1,23 @@
-# Render Blueprint: one web service built from the Dockerfile, with a persistent disk
-# for the JSON database and uploaded files. Disks need a paid instance type (starter or above).
+# Render Blueprint: one free web service built from the Dockerfile.
+# The free plan has no persistent disk (it's wiped on every restart), so data and uploads are
+# backed up to Supabase Storage (SUPABASE_URL + SUPABASE_SERVICE_KEY) and restored on startup.
 # https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: haldo
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /healthz
-    disk:
-      name: haldo-data
-      mountPath: /var/data
-      sizeGB: 10
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATA_DIR
-        value: /var/data
+        value: /tmp/haldo
+      # Supabase project URL (https://xxxx.supabase.co) and its service_role key. Paste these yourself.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
       # haldo.app (the marketing site) is a static site on Netlify, built with tools/build-static.js.
       # This service answers on two addresses; add BOTH under Settings -> Custom Domains:
       #   pay.haldo.app        client links (/h/...), previews, Stripe webhook

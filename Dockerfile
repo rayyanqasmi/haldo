@@ -13,4 +13,4 @@ ENV NODE_ENV=production \
     DATA_DIR=/var/data
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["node", "start.js"]
