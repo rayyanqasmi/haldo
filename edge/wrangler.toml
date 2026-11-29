@@ -33,7 +33,7 @@ UNPAID_LIMIT = "5"
 [[d1_databases]]
 binding = "DB"
 database_name = "haldo"
-database_id = "PENDING"
+database_id = "03199db3-22d0-49d8-a8c4-5908748e90a1"
 
 # Early-access signups from haldo.app (written by the Pages function, read here by the admin).
 [[kv_namespaces]]

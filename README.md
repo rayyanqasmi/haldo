@@ -17,6 +17,12 @@ Get paid before you hand over the work. For freelance developers, designers and 
 
 There are no npm packages: it needs Node 18 or later. ffmpeg is optional but recommended, because it burns the watermark into design and video previews.
 
+## Live setup (free, no card)
+
+- **haldo.app**: static site on Cloudflare Pages (`node tools/build-static.js && npx wrangler pages deploy` from the repo root).
+- **dashboard.haldo.app + pay.haldo.app**: the app as a Cloudflare Worker in `edge/` (D1 database, files in a private Supabase Storage bucket, watermarks burned in the browser by `public/upload.js`). Deploy with `cd edge && npx wrangler deploy`. Secrets: `SUPABASE_SERVICE_KEY`, `ADMIN_EMAIL` (and later `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GITHUB_TOKEN`) via `npx wrangler secret put`.
+- `server.js` is the same app for running locally on your own machine.
+
 ## Run it locally
 
 On Windows, double-click `start-haldo.cmd`. Or run:
