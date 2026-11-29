@@ -22,6 +22,7 @@ section[id],.demo{scroll-margin-top:76px}
 body{background:var(--bg);color:var(--text);font:16px/1.55 var(--sans);overflow-x:hidden}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--bg)}
 a{color:inherit}
+body{caret-color:transparent}input,textarea{caret-color:var(--lime)}
 :focus-visible{outline:2px solid var(--lime);outline-offset:3px}
 .wrap{max-width:1140px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .mono{font-family:var(--mono)}
@@ -66,6 +67,34 @@ h1 .lime{color:var(--lime)}
 .invoice .due{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);color:var(--pink)}
 .invoice .due b{color:var(--pink);font-variant-numeric:tabular-nums}
 .invoice .stamp{margin-top:10px;font-size:11px;color:var(--off)}
+
+
+/* motion */
+@keyframes up{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.hero .status{animation:up .7s .05s both}
+.hero h1{animation:up .8s .15s both}
+.hero .sub{animation:up .8s .3s both}
+.demo{animation:up .9s .45s both}
+.strike{display:inline-block;transition:opacity .25s,transform .25s}
+.strike.swap{opacity:0;transform:translateY(-.25em)}
+.js [data-r]{opacity:0;transform:translateY(26px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0s)}
+.js [data-r].in{opacity:1;transform:none}
+.js .chat .msg,.js .chat .sys{opacity:0;transform:translateY(10px)}
+.js .chat.in .msg,.js .chat.in .sys{animation:pop .5s cubic-bezier(.2,.7,.2,1) both}
+.plan{transition:transform .25s,background .25s}
+.plan:hover{transform:translateY(-3px)}
+.plan.hot:hover{background:color-mix(in srgb,var(--lime) 8%,var(--bg))}
+.btn-lime{position:relative;overflow:hidden}
+.btn-lime::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-20deg);transition:left .6s}
+.btn-lime:hover::after{left:120%}
+.faq details[open] p{animation:up .4s both}
+.faq summary{transition:color .2s}.faq summary:hover{color:var(--lime)}
+#fee-out{display:inline-block;transition:transform .15s}
+#fee-out.tick{transform:scale(1.12)}
+.cost b{transition:color .3s}
+.browser{transition:box-shadow .4s}
+.browser.paid-on{box-shadow:0 40px 120px -40px var(--shadow),0 0 0 1px color-mix(in srgb,var(--lime) 40%,transparent)}
 
 /* demo */
 .demo{position:relative;margin-top:28px}
@@ -442,12 +471,27 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
   .a-bag .bag:last-child{display:none}.fig-cmt em{display:none}.fig-zoom,.fig-tools i:nth-child(n+4){display:none}
   .frame{min-height:230px}.vq{display:none}.vstrip span{font-size:8.5px}
   .ktabs{display:flex}.ktabs button{flex:1;padding:8px 6px}
+  .split .site{order:-1;border-bottom:1px solid var(--line)}
+  .side{padding:16px}.price{font-size:28px;margin:8px 0 12px}.side h3{font-size:18px}
+  .guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:11px}
+  .guide li{padding:5px 8px 5px 5px;gap:6px;min-width:0;white-space:nowrap}
+  .guide li b{width:18px;height:18px;flex:none;font-size:10px}
+  .guide li span{font-size:0}.guide li span::after{content:attr(data-s);font-size:12px}
+  .demo-top{gap:10px}.tryit{font-size:19px}
+  .field,.wl input,.fee-calc input{font-size:16px}
+  .hero{padding-block:36px 4px}.status{font-size:12px}
+  .band{padding-block:80px 0}.band-head{margin-bottom:28px;gap:14px}
+  .final{margin-top:80px;padding-block:44px;gap:22px}
+  .wl .btn{width:100%;justify-content:center}
+  .fee-calc{gap:8px 14px}.fee-calc span:last-child{flex-basis:100%}
+  .cost{font-size:13px}
+  .lockbar{font-size:11px;padding:8px}
   .vnotes{font-size:12px}.cup{transform:scale(.8)}.saucer{transform:scale(.8)}
   .msg{max-width:92%}.chat{padding:16px}
   table{font-size:13px}th,td{padding:12px 6px}th{font-size:10px}
   .term pre{font-size:12px;padding:16px}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}@keyframes up{from{opacity:0}to{opacity:1}}@keyframes pop{from{opacity:0}to{opacity:1}}.js [data-r]{transform:none}.fig-cur,.paybtn.nudge{animation:none}.btn:hover,.plan:hover{transform:none}}
 </style>
 
 <nav class="topnav"><div class="wrap">
@@ -479,7 +523,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
         <button type="button" role="tab" data-kind="video" aria-selected="false">Video</button>
       </div>
     </div>
-    <ol class="guide" id="guide"><li class="on"><b>1</b>Look around</li><li><b>2</b>Approve &amp; pay</li><li><b>3</b>Watch it unlock</li></ol>
+    <ol class="guide" id="guide"><li class="on"><b>1</b><span data-s="Look">Look around</span></li><li><b>2</b><span data-s="Pay">Approve &amp; pay</span></li><li><b>3</b><span data-s="Unlock">Watch it unlock</span></li></ol>
     <div class="browser" id="browser">
       <div class="chrome"><span></span><span></span><span></span><div class="url"><span class="lk" id="lk">●</span>haldo.app/h/<b id="slug">brewline-website</b><span id="urlpath"></span></div></div>
       <div class="split">
@@ -628,11 +672,11 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
 
 <main class="wrap">
   <section class="band" id="chat">
-    <div class="band-head">
+    <div class="band-head" data-r>
       <div><div class="eyebrow">// the problem</div><h2>You've had this chat before.</h2></div>
     </div>
     <div class="chat-wrap">
-      <div class="chat" aria-label="Example client conversation">
+      <div class="chat" data-r aria-label="Example client conversation">
         <div class="chat-head"><span>Sam · Brewline Coffee</span><span>client</span></div>
         <div class="msg them">Looks amazing!! Can you push it live today? We have a promo going out.<time>Oct 30 · 10:12</time></div>
         <div class="msg me">Sure. Invoice is in your inbox, due on receipt.<time>10:14</time></div>
@@ -643,7 +687,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
         <div class="msg me">Hi again! Any update on the payment?<time>Nov 21 · 16:02</time></div>
         <div class="sys"><b>Seen</b></div>
       </div>
-      <div class="cost">
+      <div class="cost" data-r style="--d:.2s">
         <b>3 follow-ups</b>
         0 replies<br>
         22 days of chasing<br>
@@ -653,10 +697,10 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
   </section>
 
   <section class="band" id="pricing">
-    <div class="band-head">
+    <div class="band-head" data-r>
       <div><div class="eyebrow">// pricing</div><h2>Free until a client pays you.</h2></div>
     </div>
-    <div class="plans">
+    <div class="plans" data-r>
       <div class="plan">
         <div class="plan-h"><span>first delivery</span></div>
         <div class="amt">$0 <small>no fee at all</small></div>
@@ -668,7 +712,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
         <p>Only when a client pays you. Nothing if they don't.</p>
       </div>
     </div>
-    <div class="fee-calc">
+    <div class="fee-calc" data-r style="--d:.15s">
       <label for="fee-in">Client pays $</label>
       <input id="fee-in" type="number" min="1" step="1" value="1500" inputmode="numeric">
       <span>Haldo fee: <output id="fee-out">$25.00</output></span>
@@ -676,16 +720,16 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
     </div>
     <script>
     (function(){var i=document.getElementById('fee-in'),o=document.getElementById('fee-out');
-      function u(){var v=Math.max(0,Number(i.value)||0);o.textContent='$'+Math.min(v*0.03,25).toFixed(2)}
+      function u(){var v=Math.max(0,Number(i.value)||0);o.textContent='$'+Math.min(v*0.03,25).toFixed(2);o.classList.add('tick');clearTimeout(o._t);o._t=setTimeout(function(){o.classList.remove('tick')},150)}
       i.addEventListener('input',u);u()})();
     </script>
   </section>
 
   <section class="band" id="faq">
-    <div class="band-head">
+    <div class="band-head" data-r>
       <div><div class="eyebrow">// questions</div><h2>Quick answers.</h2></div>
     </div>
-    <div class="faq">
+    <div class="faq" data-r>
       <div>
         <details><summary>Does my client need an account?</summary><p>No. They open your link, look through the work, type their name to approve and pay by card. That's it.</p></details>
         <details><summary>What can I deliver with Haldo?</summary><p>Websites and apps (a live preview plus the GitHub repo), design work (Figma files, logo packs, PDFs) and video (a watermarked preview, with the master unlocked after payment).</p></details>
@@ -699,7 +743,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
     </div>
   </section>
 
-  <section class="final" id="early">
+  <section class="final" id="early" data-r>
     <h2>Next time they say "just send the files first", send a link.</h2>
     <div>
       <form class="wl" id="wl" novalidate>
@@ -864,7 +908,6 @@ function reset(){
   pay.textContent = `Approve & pay ${money(KINDS[kind].price)}`; hint.textContent = KINDS[kind].hint;
 }
 function confetti(){
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const c = $('confetti'), colors=['var(--lime)','var(--pink)','var(--blue)','var(--amber)'];
   c.innerHTML='';
   for(let i=0;i<70;i++){const e=document.createElement('i');
@@ -877,10 +920,19 @@ const strike = $('strike');
 let strikeLocked = false;
 function setStrike(t){ strikeLocked = true; strike.textContent = t; }
 (() => {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const words = [KINDS.website.strike, KINDS.design.strike, KINDS.video.strike];
   let i = 0;
-  const iv = setInterval(() => { if (strikeLocked) return clearInterval(iv); i = (i + 1) % words.length; strike.textContent = words[i]; }, 2600);
+  const iv = setInterval(() => { if (strikeLocked) return clearInterval(iv); i = (i + 1) % words.length; strike.classList.add('swap'); setTimeout(() => { strike.textContent = words[i]; strike.classList.remove('swap'); }, 250); }, 2600);
+})();
+
+
+/* ---------- scroll reveal ---------- */
+(() => {
+  if (!('IntersectionObserver' in window)) return;
+  document.documentElement.classList.add('js');
+  document.querySelectorAll('.chat .msg,.chat .sys').forEach((m, i) => m.style.animationDelay = (0.15 + i * 0.32) + 's');
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+  document.querySelectorAll('[data-r]').forEach(el => io.observe(el));
 })();
 
 /* ---------- early access (posts to the Haldo server when this page is served by it) ---------- */
