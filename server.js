@@ -167,6 +167,7 @@ const waitHits = new Map();
 const STATIC = {
   '/static/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/static/dash.css': ['public/dash.css', 'text/css; charset=utf-8'],
+  '/static/upload.js': ['public/upload.js', 'text/javascript; charset=utf-8'],
 };
 
 // ---------- routes ----------
@@ -530,6 +531,21 @@ async function dashboard(req, res, url) {
     store.remove(match[1]);
     files.removeAll(match[1]);
     return redirect(res, '/deliveries');
+  }
+
+  // Upload protocol shared with the Cloudflare version (public/upload.js). Locally the file goes to
+  // /upload below and ffmpeg makes the watermarked copy, so the browser skips steps 3 and 4.
+  if (POST && (match = m(/^\/deliveries\/([a-f0-9]+)\/upload-url$/))) {
+    if (!mine(match[1])) return send(res, 404, '{"ok":false}', { 'content-type': 'application/json' });
+    let b = {};
+    try {
+      b = JSON.parse(await readBody(req, 10000));
+    } catch {}
+    const slot = b.slot === 'preview' ? 'preview' : 'final';
+    const name = files.safeName(b.name);
+    return send(res, 200, JSON.stringify({ ok: true, name, method: 'POST', url: `/deliveries/${match[1]}/upload?slot=${slot}&name=${encodeURIComponent(name)}`, watermark: null, finalize: false }), {
+      'content-type': 'application/json',
+    });
   }
 
   // Raw-body upload (one file per request): ?slot=preview|final&name=...

@@ -4,3 +4,8 @@ data/
 out/
 .claude/
 .wrangler/
+
+.dev.vars
+edge/.dev.vars
+edge/.wrangler/
+.wrangler-out/

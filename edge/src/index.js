@@ -1,0 +1,474 @@
+// Haldo on Cloudflare Workers.
+//   dashboard.haldo.app  the freelancer dashboard (accounts, deliveries, payouts)
+//   pay.haldo.app        client links (/h/...), watermarked previews, Stripe webhook
+// Same pages as the Node server (lib/views.js, lib/dash.js); storage is D1 + Supabase.
+import views from '../../lib/views.js';
+import dash from '../../lib/dash.js';
+import roles from '../../lib/roles.js';
+import validate from '../../lib/validate.js';
+import authLib from '../../lib/auth.js';
+import STYLE from '../../public/style.css';
+import DASH_CSS from '../../public/dash.css';
+import UPLOAD_JS from '../../public/upload.js';
+import { makeDb } from './db.js';
+import { hashPassword, verifyPassword, newToken, sha256hex, verifyStripe } from './crypto.js';
+import { makeStorage, MAX_BYTES, typeOf, kindOf, safeName, looksLike, PREVIEWABLE } from './storage.js';
+import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry, countryOptions, COUNTRIES } from './money.js';
+import { markPaidAndHandOver, log } from './handover.js';
+import { proxy } from './proxy.js';
+
+const { readiness } = roles;
+const { validateDelivery } = validate;
+const { SESSION_COOKIE, SESSION_DAYS, checkSignup, normEmail } = authLib;
+const PREVIEW_COOKIE = 'haldo_preview';
+
+// ---------- small helpers ----------
+const html = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
+const redirect = (to, headers = {}) => new Response(null, { status: 303, headers: { location: to, ...headers } });
+const cookies = (req) =>
+  Object.fromEntries(
+    (req.headers.get('cookie') || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))])
+  );
+const form = async (req) => Object.fromEntries(new URLSearchParams(await req.text()));
+const clientIp = (req) => req.headers.get('cf-connecting-ip') || '';
+const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)[\w\-/?=&%.#]*$/.test(n) && !n.startsWith('/login') ? n : '/');
+// Secure (HTTPS-only) on the live site; plain http only happens in local tests.
+const sec = (url) => (url.protocol === 'https:' ? '; Secure' : '');
+const sessionCookie = (t, url) => `${SESSION_COOKIE}=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${sec(url)}`;
+const clearCookie = (url) => `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${sec(url)}`;
+const SECURITY = {
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+export default {
+  async fetch(req, env, ctx) {
+    // lib/*.js read settings from process.env (populated by nodejs_compat); keep them in sync.
+    try {
+      const res = await route(req, env, ctx);
+      const out = new Response(res.body, res);
+      for (const [k, v] of Object.entries(SECURITY)) if (!out.headers.has(k)) out.headers.set(k, v);
+      // Dashboard pages must not be framed by other sites; /p/ previews are framed by our own client page.
+      const url = new URL(req.url);
+      if (!url.pathname.startsWith('/p/')) out.headers.set('x-frame-options', 'SAMEORIGIN');
+      return out;
+    } catch (e) {
+      console.error(e.stack || e);
+      return html(500, views.message('Something went wrong', 'Please try again in a moment.'));
+    }
+  },
+};
+
+async function route(req, env, ctx) {
+  const url = new URL(req.url);
+  const p = url.pathname;
+  const db = makeDb(env.DB);
+  const files = makeStorage(env);
+  const BASE_URL = env.BASE_URL.replace(/\/$/, '');
+  const DASH_URL = env.DASHBOARD_URL.replace(/\/$/, '');
+  const GET = req.method === 'GET' || req.method === 'HEAD';
+  const POST = req.method === 'POST';
+  let m;
+
+  if (p === '/healthz') return new Response('ok');
+  if (p === '/static/style.css') return new Response(STYLE, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+  if (p === '/static/dash.css') return new Response(DASH_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+  if (p === '/static/upload.js') return new Response(UPLOAD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+
+  if (url.hostname.startsWith('dashboard.') && !p.startsWith('/h/')) return dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL });
+
+  if (p === '/' || p === '/favicon.ico') {
+    if (cookies(req)[PREVIEW_COOKIE] && (p === '/favicon.ico' || req.headers.get('sec-fetch-dest') === 'iframe')) return previewFallback(req, db, url);
+    return p === '/' ? redirect(env.MARKETING_URL || 'https://haldo.app') : new Response(null, { status: 404 });
+  }
+
+  // ---- client page ----
+  if ((m = p.match(/^\/h\/([\w-]+)$/)) && GET) {
+    const h = await db.byToken(m[1]);
+    if (!h) return html(404, views.message('Link not found', 'This link is invalid or was deleted.'));
+    return html(200, views.clientPage(h, { demoPayment: !env.STRIPE_SECRET_KEY, error: url.searchParams.get('error') }));
+  }
+
+  if ((m = p.match(/^\/h\/([\w-]+)\/pay$/)) && POST) {
+    const h = await db.byToken(m[1]);
+    if (!h) return html(404, views.message('Link not found', 'This link is invalid.'));
+    const back = (msg) => redirect(`/h/${h.token}?error=${encodeURIComponent(msg)}`);
+    if (h.status !== 'awaiting_payment') return redirect(`/h/${h.token}`);
+    if (!readiness(h).ok) return back("Your freelancer hasn't finished preparing this delivery yet, so it can't be paid.");
+    const owner = h.ownerId ? await db.user(h.ownerId) : null;
+    if (env.STRIPE_SECRET_KEY && payoutState(env, owner) !== 'ready')
+      return back("Your freelancer hasn't finished setting up payouts yet, so this can't be paid. Let them know.");
+    const f = await form(req);
+    if (f.approve !== 'yes' || !/\p{L}.*\p{L}/u.test(f.name || '')) return back('Enter your real name and tick the approval box.');
+    await db.update(h.id, (x) => {
+      x.approval = { name: f.name.trim().slice(0, 120), at: new Date().toISOString(), ip: clientIp(req) };
+      log(x, 'ok', `Work approved by ${x.approval.name}.`);
+    });
+    if (!env.STRIPE_SECRET_KEY) {
+      await markPaidAndHandOver(env, db, h.id, { method: 'demo', ref: 'no real payment' });
+      return redirect(`/h/${h.token}`);
+    }
+    try {
+      const cur = await db.get(h.id);
+      const { fee } = feeFor(cur, await db.all(cur.ownerId));
+      const session = await stripe.createCheckout(cur, BASE_URL, { destination: owner.stripe.account, fee });
+      return redirect(session.url);
+    } catch (e) {
+      return back('Payment could not start: ' + e.message);
+    }
+  }
+
+  if ((m = p.match(/^\/h\/([\w-]+)\/paid$/)) && GET) {
+    const h = await db.byToken(m[1]);
+    if (!h) return html(404, views.message('Link not found', 'This link is invalid.'));
+    const sid = url.searchParams.get('session_id');
+    if (env.STRIPE_SECRET_KEY && sid && h.status === 'awaiting_payment') {
+      try {
+        const s = await stripe.getSession(sid);
+        if (s.payment_status === 'paid' && s.metadata?.token === h.token)
+          await markPaidAndHandOver(env, db, h.id, { method: 'stripe', ref: s.payment_intent || s.id, fee: Number(s.metadata?.fee || 0) });
+      } catch (e) {
+        console.error('Stripe verify failed:', e.message);
+      }
+    }
+    return redirect(`/h/${h.token}`);
+  }
+
+  // ---- previews and final files: permission check, then a 2-minute private link ----
+  if ((m = p.match(/^\/h\/([\w-]+)\/media\/(.+)$/)) && GET) {
+    const h = await db.byToken(m[1]);
+    const name = decodeURIComponent(m[2]);
+    const f = (h?.previews || []).find((x) => x.name === name);
+    if (!f) return html(404, views.message('Not found', 'No such preview.'));
+    const key = h.status === 'awaiting_payment' ? (f.wm?.status === 'ready' ? files.keyOf(h.id, 'preview-wm', f.wm.file) : null) : files.keyOf(h.id, 'preview', name);
+    if (!key) return new Response('The watermarked preview is not ready yet.', { status: 409, headers: { 'cache-control': 'no-store' } });
+    const link = await files.downloadUrl(key);
+    return link ? new Response(null, { status: 302, headers: { location: link, 'cache-control': 'no-store' } }) : html(404, views.message('Not found', 'File not found.'));
+  }
+  if ((m = p.match(/^\/h\/([\w-]+)\/files\/(.+)$/)) && GET) {
+    const h = await db.byToken(m[1]);
+    const name = decodeURIComponent(m[2]);
+    if (!h || !(h.finals || []).some((x) => x.name === name)) return html(404, views.message('Not found', 'No such file.'));
+    if (h.status === 'awaiting_payment') return html(402, views.message('Locked until payment', 'This file unlocks as soon as the payment clears.'));
+    const link = await files.downloadUrl(files.keyOf(h.id, 'final', name), name);
+    return link ? new Response(null, { status: 302, headers: { location: link, 'cache-control': 'no-store' } }) : html(404, views.message('Not found', 'File not found.'));
+  }
+
+  // ---- client feedback ----
+  if ((m = p.match(/^\/h\/([\w-]+)\/comment$/)) && POST) {
+    const h = await db.byToken(m[1]);
+    if (!h) return html(404, views.message('Link not found', 'This link is invalid.'));
+    const f = await form(req);
+    const text = (f.text || '').trim().slice(0, 2000);
+    if (text && (await db.allow('c:' + clientIp(req), 30, 10 * 60e3))) {
+      const t = Number(f.t);
+      await db.update(h.id, (x) => {
+        x.comments = x.comments || [];
+        x.comments.push({
+          name: (f.name || '').trim().slice(0, 80) || x.clientName,
+          text,
+          t: Number.isFinite(t) && t >= 0 ? Math.round(t * 10) / 10 : null,
+          file: safeName(f.file || ''),
+          at: new Date().toISOString(),
+        });
+        log(x, 'info', `Feedback from ${x.comments.at(-1).name}.`, false);
+      });
+    }
+    return redirect(`/h/${h.token}#feedback`);
+  }
+
+  // ---- Stripe webhook (backup if the client closes the tab before the redirect) ----
+  if (p === '/webhooks/stripe' && POST) {
+    const raw = await req.text();
+    if (!(await verifyStripe(raw, req.headers.get('stripe-signature'), env.STRIPE_WEBHOOK_SECRET))) return new Response('bad signature', { status: 400 });
+    const event = JSON.parse(raw);
+    if (event.type === 'checkout.session.completed' && event.data.object.payment_status === 'paid') {
+      const s = event.data.object;
+      const h = await db.byToken(s.metadata?.token || '');
+      if (h) await markPaidAndHandOver(env, db, h.id, { method: 'stripe', ref: s.payment_intent || s.id, fee: Number(s.metadata?.fee || 0) });
+    }
+    return new Response('ok');
+  }
+
+  // ---- watermarked website preview ----
+  if ((m = p.match(/^\/p\/([\w-]+)(\/.*)?$/))) {
+    const h = await db.byToken(m[1]);
+    if (!h || !h.stagingUrl) return html(404, views.message('Preview not found', 'Invalid preview link.'));
+    const res = await proxy(req, h, m[2] || '/', url.search);
+    const out = new Response(res.body, res);
+    out.headers.append('set-cookie', `${PREVIEW_COOKIE}=${h.token}; Path=/; HttpOnly; SameSite=Lax${sec(url)}`);
+    return out;
+  }
+  if (cookies(req)[PREVIEW_COOKIE]) return previewFallback(req, db, url);
+  return html(404, views.message('Not found', 'Page not found.'));
+}
+
+async function previewFallback(req, db, url) {
+  const h = await db.byToken(cookies(req)[PREVIEW_COOKIE]);
+  if (!h || !h.stagingUrl) return html(404, views.message('Not found', 'Page not found.'));
+  return proxy(req, h, url.pathname, url.search);
+}
+
+// ---------- dashboard.haldo.app ----------
+async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) {
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+  const GET = req.method === 'GET' || req.method === 'HEAD';
+  const POST = req.method === 'POST';
+  let m;
+
+  // Forms and uploads only from our own pages (cookies are SameSite=Lax as well).
+  if (POST) {
+    const origin = req.headers.get('origin');
+    if (origin && origin !== 'null' && new URL(origin).host !== url.host) return html(403, views.message('Blocked', 'That form came from another site.'));
+  }
+
+  const ADMIN_EMAIL = normEmail(env.ADMIN_EMAIL || '');
+  const currentUser = async () => {
+    const t = cookies(req)[SESSION_COOKIE];
+    return t ? db.sessionUser(await sha256hex(t)) : null;
+  };
+  const startSession = async (userId) => {
+    const t = newToken();
+    await db.addSession(await sha256hex(t), userId, SESSION_DAYS);
+    return sessionCookie(t, url);
+  };
+
+  // ---- log in / sign up / log out ----
+  if (p === '/login' || p === '/signup') {
+    const mode = p.slice(1);
+    if (GET) return (await currentUser()) ? redirect('/') : html(200, dash.authPage({ mode, next: url.searchParams.get('next') || '' }));
+    if (!POST) return html(405, views.message('Not allowed', ''));
+    const f = await form(req);
+    const ip = clientIp(req);
+    if (mode === 'login') {
+      const email = normEmail(f.email);
+      if (!(await db.allow('l:' + ip, 10, 10 * 60e3)) || !(await db.allow('e:' + email, 10, 10 * 60e3)))
+        return html(429, dash.authPage({ mode, values: { email }, next: f.next, error: 'Too many attempts. Wait a few minutes and try again.' }));
+      const u = await db.userWithHash(email);
+      const ok = await verifyPassword(String(f.password || ''), u?.passwordHash);
+      if (!u || !ok) return html(401, dash.authPage({ mode, values: { email }, next: f.next, error: 'Wrong email or password.' }));
+      return redirect(safeNext(f.next), { 'set-cookie': await startSession(u.id) });
+    }
+    const { values, errors } = checkSignup(f);
+    if (!Object.keys(errors).length && (await db.userByEmail(values.email))) errors.email = 'There is already an account with this email. Log in instead.';
+    if (Object.keys(errors).length) return html(422, dash.authPage({ mode, values, errors }));
+    if (!(await db.allow('s:' + ip, 5, 60 * 60e3))) return html(429, dash.authPage({ mode, values, error: 'Too many sign-ups from this network. Try again in an hour.' }));
+    const u = await db.createUser({ email: values.email, name: values.name, passwordHash: await hashPassword(String(f.password)) });
+    if (!u) return html(422, dash.authPage({ mode, values, errors: { email: 'There is already an account with this email. Log in instead.' } }));
+    return redirect('/?welcome=1', { 'set-cookie': await startSession(u.id) });
+  }
+  if (POST && p === '/logout') {
+    const t = cookies(req)[SESSION_COOKIE];
+    if (t) await db.removeSession(await sha256hex(t));
+    return redirect('/login', { 'set-cookie': clearCookie(url) });
+  }
+
+  const user = await currentUser();
+  if (!user) {
+    if (GET) return redirect('/login' + (p !== '/' ? `?next=${encodeURIComponent(p + url.search)}` : ''));
+    return json(401, { ok: false, error: 'Your session ended. Log in again.' });
+  }
+  const mine = async (hid) => {
+    const h = await db.get(hid);
+    return h && h.ownerId === user.id ? h : null;
+  };
+  const ctxFor = async () => {
+    const u = (await db.user(user.id)) || user;
+    const all = await db.all(u.id);
+    const isAdmin = Boolean(ADMIN_EMAIL) && u.email === ADMIN_EMAIL;
+    let waitlist = [];
+    if (isAdmin && env.WAITLIST) {
+      const keys = await env.WAITLIST.list({ prefix: 'email:' });
+      waitlist = (await Promise.all(keys.keys.map((k) => env.WAITLIST.get(k.name, 'json')))).filter(Boolean).map((w) => ({ email: w.email, at: w.at }));
+      waitlist.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    }
+    const key = env.STRIPE_SECRET_KEY || '';
+    return {
+      user: u,
+      isAdmin,
+      all,
+      waitlist,
+      payout: payoutState(env, u),
+      countries: countryOptions(),
+      unpaid: { count: all.filter((h) => h.status === 'awaiting_payment').length, limit: unpaidLimit(env) },
+      freeLeft: !all.some((h) => h.payment && h.payment.method !== 'demo'),
+      env: {
+        baseUrl: BASE_URL,
+        baseHost: new URL(env.MARKETING_URL || BASE_URL).host,
+        dashUrl: DASH_URL,
+        stripe: !key ? 'demo' : key.startsWith('sk_live_') || key.startsWith('rk_live_') ? 'live' : 'test',
+        webhook: Boolean(env.STRIPE_WEBHOOK_SECRET),
+        github: Boolean(env.GITHUB_TOKEN),
+        ffmpeg: true, // previews are watermarked in the browser before upload
+      },
+    };
+  };
+
+  if (GET && p === '/') return html(200, dash.overview(await ctxFor(), { welcome: url.searchParams.has('welcome') }));
+  if (GET && p === '/deliveries') return html(200, dash.deliveries(await ctxFor(), { filter: url.searchParams.get('status') || 'all', client: url.searchParams.get('client') || '' }));
+  if (GET && p === '/deliveries/new') return html(200, dash.newDelivery(await ctxFor(), {}));
+  if (GET && p === '/clients') return html(200, dash.clients(await ctxFor()));
+  if (GET && p === '/payments') return html(200, dash.payments(await ctxFor()));
+  if (GET && p === '/waitlist') {
+    const c = await ctxFor();
+    return c.isAdmin ? html(200, dash.waitlistPage(c)) : html(404, dash.notFound(c));
+  }
+  if (GET && p === '/settings') {
+    if (user.stripe?.account && !user.stripe.ready) await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
+    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts') }));
+  }
+
+  // ---- payouts (Stripe Connect) ----
+  const payoutError = (e) => redirect('/settings?payout_error=' + encodeURIComponent('Stripe said: ' + e.message) + '#payouts');
+  if (POST && p === '/payouts/connect') {
+    if (!env.STRIPE_SECRET_KEY) return redirect('/settings');
+    const f = await form(req);
+    try {
+      let acct = user.stripe?.account;
+      if (!acct) {
+        const country = String(f.country || '').toUpperCase();
+        if (!COUNTRIES.includes(country)) return redirect('/settings?payout_error=' + encodeURIComponent('Pick the country you live in.') + '#payouts');
+        const a = await stripe.createAccount({ email: user.email, country, recipient: country !== platformCountry(env), userId: user.id });
+        acct = a.id;
+        await db.updateUser(user.id, (x) => (x.stripe = { account: a.id, country, ready: false, createdAt: new Date().toISOString() }));
+      }
+      return redirect((await stripe.accountLink(acct, `${DASH_URL}/payouts/refresh`, `${DASH_URL}/payouts/return`)).url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
+  if (GET && p === '/payouts/refresh') {
+    if (!user.stripe?.account) return redirect('/settings#payouts');
+    try {
+      return redirect((await stripe.accountLink(user.stripe.account, `${DASH_URL}/payouts/refresh`, `${DASH_URL}/payouts/return`)).url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
+  if (GET && p === '/payouts/return') {
+    await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
+    return redirect('/settings?payouts=1#payouts');
+  }
+  if (POST && p === '/payouts/dashboard') {
+    if (!user.stripe?.account) return redirect('/settings#payouts');
+    try {
+      return redirect((await stripe.loginLink(user.stripe.account)).url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
+
+  // ---- deliveries ----
+  if (POST && p === '/deliveries/new') {
+    const f = await form(req);
+    const c = await ctxFor();
+    if (c.unpaid.count >= c.unpaid.limit) return html(422, dash.newDelivery(c, { values: f, errors: {} }));
+    const { values: v, errors } = await validateDelivery(f);
+    if (Object.keys(errors).length) return html(422, dash.newDelivery(c, { values: { ...f, ...v, checklist: v.checklistRaw }, errors }));
+    const h = await db.create({
+      ownerId: user.id,
+      project: v.project,
+      clientName: v.clientName,
+      role: v.role,
+      kind: v.kind,
+      stagingUrl: v.stagingUrl,
+      sourceUrl: v.sourceUrl,
+      previews: [],
+      finals: [],
+      comments: [],
+      amount: v.amount,
+      currency: v.currency,
+      githubRepo: v.githubRepo,
+      githubNewOwner: v.githubNewOwner,
+      checklist: v.checklist,
+      lockedNotes: v.lockedNotes,
+    });
+    await db.update(h.id, (x) => log(x, 'info', 'Delivery created.', false));
+    return redirect(`/deliveries/${h.id}`);
+  }
+  if (GET && (m = p.match(/^\/deliveries\/([a-f0-9]+)$/))) {
+    const h = await mine(m[1]);
+    return h ? html(200, dash.detail(await ctxFor(), h)) : html(404, dash.notFound(await ctxFor()));
+  }
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/delete$/))) {
+    if (!(await mine(m[1]))) return html(404, dash.notFound(await ctxFor()));
+    await db.remove(m[1]);
+    ctx.waitUntil(files.removeDelivery(m[1]).catch((e) => console.error(e.message)));
+    return redirect('/deliveries');
+  }
+
+  // Uploads, step 1: a one-time URL the browser uploads the file to directly.
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/upload-url$/))) {
+    const h = await mine(m[1]);
+    if (!h) return json(404, { ok: false, error: 'No such delivery' });
+    if (!files.enabled) return json(500, { ok: false, error: 'File storage is not set up on the server.' });
+    const b = await req.json().catch(() => ({}));
+    const slot = b.slot;
+    const name = safeName(b.name);
+    if (!['preview', 'final', 'preview-wm'].includes(slot)) return json(400, { ok: false, error: 'Unknown upload slot' });
+    if (!(b.size > 0)) return json(400, { ok: false, error: 'This file is empty.' });
+    if (b.size > MAX_BYTES)
+      return json(400, { ok: false, error: `${name} is over 50 MB. For big files (like 4K masters), put them in Google Drive or Dropbox and add that link as the source files link: it unlocks after payment.` });
+    if (slot === 'preview' && !PREVIEWABLE.has(typeOf(name))) return json(400, { ok: false, error: 'Previews must be an image or a video: PNG, JPG, WebP, GIF, MP4, MOV or WebM.' });
+    if (slot === 'preview-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
+    try {
+      return json(200, { ok: true, name, url: await files.uploadUrl(files.keyOf(h.id, slot, name)), watermark: slot === 'preview' ? kindOf(name) : null });
+    } catch (e) {
+      return json(500, { ok: false, error: e.message });
+    }
+  }
+  // Uploads, step 2: check what arrived and record it.
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/uploaded$/))) {
+    const h = await mine(m[1]);
+    if (!h) return json(404, { ok: false, error: 'No such delivery' });
+    const b = await req.json().catch(() => ({}));
+    const slot = b.slot === 'preview' ? 'preview' : 'final';
+    const name = safeName(b.name);
+    const got = await files.inspect(files.keyOf(h.id, slot, name));
+    if (!got) return json(400, { ok: false, error: `${name} didn't finish uploading. Try again.` });
+    const type = typeOf(name);
+    const bad = async (msg) => {
+      await files.remove([files.keyOf(h.id, slot, name)]);
+      return json(400, { ok: false, error: msg });
+    };
+    if (slot === 'preview' && !looksLike(got.bytes, type))
+      return bad(`${name} isn't a real ${kindOf(name) === 'video' ? 'video' : 'image'} file, even though it's named like one. Export it again and re-upload.`);
+    let wm = null;
+    if (slot === 'preview') {
+      const wmName = safeName(b.wmFile);
+      const w = wmName && (await files.inspect(files.keyOf(h.id, 'preview-wm', wmName)));
+      if (!w || !w.size) return bad(`The watermarked copy of ${name} didn't upload. Try again.`);
+      wm = { status: 'ready', file: wmName };
+    }
+    const saved = { name, size: got.size, type, kind: kindOf(name), ...(wm ? { wm } : {}) };
+    await db.update(h.id, (x) => {
+      const key = slot === 'preview' ? 'previews' : 'finals';
+      x[key] = (x[key] || []).filter((f) => f.name !== name).concat(saved);
+      log(x, 'info', `${slot === 'preview' ? 'Preview' : 'Deliverable'} uploaded: ${name}.`, false);
+    });
+    return json(200, { ok: true, file: saved });
+  }
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/file\/delete$/))) {
+    const h = await mine(m[1]);
+    if (!h) return html(404, dash.notFound(await ctxFor()));
+    const f = await form(req);
+    const slot = f.slot === 'preview' ? 'preview' : 'final';
+    const name = safeName(f.name);
+    const keys = [files.keyOf(h.id, slot, name)];
+    if (slot === 'preview') {
+      const prev = (h.previews || []).find((y) => y.name === name);
+      if (prev?.wm?.file) keys.push(files.keyOf(h.id, 'preview-wm', prev.wm.file));
+    }
+    ctx.waitUntil(files.remove(keys).catch((e) => console.error(e.message)));
+    await db.update(h.id, (x) => {
+      const key = slot === 'preview' ? 'previews' : 'finals';
+      x[key] = (x[key] || []).filter((y) => y.name !== name);
+    });
+    return redirect(`/deliveries/${h.id}#files`);
+  }
+
+  return html(404, dash.notFound(await ctxFor()));
+}

@@ -1,0 +1,41 @@
+# Haldo app on Cloudflare Workers: dashboard.haldo.app (freelancers) + pay.haldo.app (client links).
+# Free plan, no card. Data in D1, files in Supabase Storage.
+#   cd edge
+#   npx wrangler d1 execute haldo --remote --file schema.sql   (once)
+#   npx wrangler deploy
+# Secrets (type them yourself, never commit them):
+#   npx wrangler secret put SUPABASE_SERVICE_KEY
+#   npx wrangler secret put ADMIN_EMAIL
+#   npx wrangler secret put STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / GITHUB_TOKEN   (optional)
+name = "haldo-app"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+routes = [
+  { pattern = "dashboard.haldo.app", custom_domain = true },
+  { pattern = "pay.haldo.app", custom_domain = true },
+]
+
+# CSS and the upload script are bundled into the Worker as text.
+rules = [{ type = "Text", globs = ["**/*.css", "**/upload.js"], fallthrough = false }]
+
+[vars]
+NODE_ENV = "production"
+BASE_URL = "https://pay.haldo.app"
+DASHBOARD_URL = "https://dashboard.haldo.app"
+MARKETING_URL = "https://haldo.app"
+SUPABASE_URL = "https://deogpiomtgydybquavfs.supabase.co"
+SUPABASE_BUCKET = "haldo"
+STRIPE_PLATFORM_COUNTRY = "US"
+UNPAID_LIMIT = "5"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "haldo"
+database_id = "PENDING"
+
+# Early-access signups from haldo.app (written by the Pages function, read here by the admin).
+[[kv_namespaces]]
+binding = "WAITLIST"
+id = "f0be8cd778a84b83b61e35ef5325f38d"
