@@ -249,3 +249,12 @@ button.ts { cursor: pointer; } button.ts:hover { background: var(--lime-hi); }
 /* no blinking text cursor when clicking plain text; form fields keep theirs */
 body { caret-color: transparent; }
 input, textarea, select, [contenteditable] { caret-color: var(--lime); }
+
+/* downloads after payment */
+.dl-main { margin: 14px 0 4px; gap: 10px; }
+.dl-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.dl-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.dl-name { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.dl-name > span:nth-child(2) { word-break: break-word; }
+.dl-name .ftype { justify-self: start; }
+.dl-list .btn-sm { flex: none; gap: 6px; }
