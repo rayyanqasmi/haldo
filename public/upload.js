@@ -156,7 +156,7 @@
               : watermarkImage(f);
             return job.then(function (wm) {
               var wmName = name + '.' + wm.ext;
-              return api(id, 'upload-url', { slot: 'preview-wm', name: wmName, size: wm.blob.size, type: wm.blob.type }).then(function (r2) {
+              return api(id, 'upload-url', { slot: slot + '-wm', name: wmName, size: wm.blob.size, type: wm.blob.type }).then(function (r2) {
                 if (!r2.ok) throw new Error(r2.error || 'watermark upload failed');
                 return put(r2.url, r2.method, wm.blob, function (k) { say(f.name + ' · uploading watermarked copy ' + Math.round(k * 100) + '%'); }).then(function () { return r2.name; });
               });

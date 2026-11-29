@@ -47,3 +47,29 @@ export async function verifyStripe(raw, header, secret, toleranceSec = 300) {
   const mac = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${raw}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   return sigs.some((s) => s.length === mac.length && [...s].reduce((d, ch, i) => d | (ch.charCodeAt(0) ^ mac.charCodeAt(i)), 0) === 0);
 }
+
+// Sealed notes are encrypted with NOTES_KEY (32 random bytes, base64) before they're stored.
+// Without a key (local runs) they're stored as they are.
+async function notesKey(b64) {
+  return crypto.subtle.importKey('raw', fromB64(b64), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+export async function sealNotes(text, keyB64) {
+  if (!keyB64) return text;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await notesKey(keyB64), enc.encode(text)));
+  const all = new Uint8Array(12 + ct.length);
+  all.set(iv);
+  all.set(ct, 12);
+  return 'enc1:' + toB64(all);
+}
+export async function openNotes(stored, keyB64) {
+  if (!String(stored).startsWith('enc1:')) return stored;
+  if (!keyB64) return '';
+  try {
+    const all = fromB64(stored.slice(5));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await notesKey(keyB64), all.slice(12));
+    return new TextDecoder().decode(pt);
+  } catch {
+    return '';
+  }
+}

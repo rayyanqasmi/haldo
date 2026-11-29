@@ -2,11 +2,12 @@
   "name": "haldo",
   "version": "0.1.0",
   "description": "Client previews the live project with a watermark, approves and pays, and ownership is handed over automatically.",
-  "main": "server.js",
+  "main": "edge/src/index.js",
   "type": "commonjs",
   "scripts": {
-    "start": "node start.js",
-    "demo-site": "node demo/staging-site.js"
+    "dev": "cd edge && npx wrangler dev",
+    "deploy": "cd edge && npx wrangler deploy",
+    "site": "node tools/build-static.js && npx wrangler pages deploy"
   },
   "engines": {
     "node": ">=18"

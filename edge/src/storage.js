@@ -40,6 +40,33 @@ export function looksLike(b, type) {
   }
 }
 
+// Width and height from the start of a PNG, JPEG, GIF or WebP file (null if it can't tell).
+export function imageSize(b) {
+  if (!b || b.length < 30) return null;
+  const u16 = (i) => (b[i] << 8) | b[i + 1];
+  const u32 = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le16 = (i) => b[i] | (b[i + 1] << 8);
+  const s = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+  if (b[0] === 0x89 && s(1, 3) === 'PNG') return { w: u32(16), h: u32(20) };
+  if (s(0, 4) === 'GIF8') return { w: le16(6), h: le16(8) };
+  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') {
+    const t = s(12, 4);
+    if (t === 'VP8 ') return { w: le16(26) & 0x3fff, h: le16(28) & 0x3fff };
+    if (t === 'VP8L') return { w: 1 + (((b[22] & 0x3f) << 8) | b[21]), h: 1 + (((b[24] & 0xf) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)) };
+    if (t === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: u16(i + 5), w: u16(i + 7) };
+      i += 2 + u16(i + 2);
+    }
+  }
+  return null;
+}
+
 export function makeStorage(env) {
   const BASE = String(env.SUPABASE_URL || '').replace(/\/$/, '');
   const BUCKET = env.SUPABASE_BUCKET || 'haldo';
@@ -83,12 +110,12 @@ export function makeStorage(env) {
   }
 
   // Size and first bytes of an uploaded object, or null if it isn't there.
-  async function inspect(key) {
+  async function inspect(key, n = 32) {
     const info = await fetch(`${BASE}/storage/v1/object/info/${BUCKET}/${path(key)}`, { headers: H() });
     if (!info.ok) return null;
     const meta = await info.json();
-    const head = await fetch(`${BASE}/storage/v1/object/${BUCKET}/${path(key)}`, { headers: H({ range: 'bytes=0-31' }) });
-    const bytes = head.ok ? new Uint8Array(await head.arrayBuffer()).slice(0, 32) : null;
+    const head = await fetch(`${BASE}/storage/v1/object/${BUCKET}/${path(key)}`, { headers: H({ range: `bytes=0-${n - 1}` }) });
+    const bytes = head.ok ? new Uint8Array(await head.arrayBuffer()).slice(0, n) : null;
     return { size: Number(meta.size ?? meta.metadata?.size ?? 0), bytes };
   }
 
@@ -98,7 +125,7 @@ export function makeStorage(env) {
   }
   async function removeDelivery(id) {
     const lists = await Promise.all(
-      ['preview', 'preview-wm', 'final'].map(async (s) => {
+      ['preview', 'preview-wm', 'final', 'final-wm'].map(async (s) => {
         const r = await fetch(`${BASE}/storage/v1/object/list/${BUCKET}`, {
           method: 'POST',
           headers: H({ 'content-type': 'application/json' }),

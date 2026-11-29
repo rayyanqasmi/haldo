@@ -12,13 +12,14 @@ import DASH_CSS from '../../public/dash.css';
 import UPLOAD_JS from '../../public/upload.js';
 import { makeDb } from './db.js';
 import { hashPassword, verifyPassword, newToken, sha256hex, verifyStripe } from './crypto.js';
-import { makeStorage, MAX_BYTES, typeOf, kindOf, safeName, looksLike, PREVIEWABLE } from './storage.js';
+import { makeStorage, MAX_BYTES, typeOf, kindOf, safeName, looksLike, PREVIEWABLE, imageSize } from './storage.js';
+import { sealNotes, openNotes } from './crypto.js';
 import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry, countryOptions, COUNTRIES } from './money.js';
 import { markPaidAndHandOver, log } from './handover.js';
 import { proxy } from './proxy.js';
 import { sendVerify, sendReset } from './email.js';
 
-const { readiness } = roles;
+const { readiness, isMedia } = roles;
 const { validateDelivery } = validate;
 const { SESSION_COOKIE, SESSION_DAYS, checkSignup, normEmail } = authLib;
 const PREVIEW_COOKIE = 'haldo_preview';
@@ -66,7 +67,7 @@ export default {
 async function route(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname;
-  const db = makeDb(env.DB);
+  const db = withNotes(makeDb(env.DB), env);
   const files = makeStorage(env);
   const BASE_URL = env.BASE_URL.replace(/\/$/, '');
   const DASH_URL = env.DASHBOARD_URL.replace(/\/$/, '');
@@ -99,8 +100,9 @@ async function route(req, env, ctx) {
     const back = (msg) => redirect(`/h/${h.token}?error=${encodeURIComponent(msg)}`);
     if (h.status !== 'awaiting_payment') return redirect(`/h/${h.token}`);
     if (!readiness(h).ok) return back("Your freelancer hasn't finished preparing this delivery yet, so it can't be paid.");
+    if (!env.STRIPE_SECRET_KEY) return back("Payments aren't switched on yet, so this link can't take a payment.");
     const owner = h.ownerId ? await db.user(h.ownerId) : null;
-    if (env.STRIPE_SECRET_KEY && payoutState(env, owner) !== 'ready')
+    if (payoutState(env, owner) !== 'ready')
       return back("Your freelancer hasn't finished setting up payouts yet, so this can't be paid. Let them know.");
     const f = await form(req);
     if (f.approve !== 'yes' || !/\p{L}.*\p{L}/u.test(f.name || '')) return back('Enter your real name and tick the approval box.');
@@ -108,10 +110,6 @@ async function route(req, env, ctx) {
       x.approval = { name: f.name.trim().slice(0, 120), at: new Date().toISOString(), ip: clientIp(req) };
       log(x, 'ok', `Work approved by ${x.approval.name}.`);
     });
-    if (!env.STRIPE_SECRET_KEY) {
-      await markPaidAndHandOver(env, db, h.id, { method: 'demo', ref: 'no real payment' });
-      return redirect(`/h/${h.token}`);
-    }
     try {
       const cur = await db.get(h.id);
       const { fee } = feeFor(cur, await db.all(cur.ownerId));
@@ -142,9 +140,12 @@ async function route(req, env, ctx) {
   if ((m = p.match(/^\/h\/([\w-]+)\/media\/(.+)$/)) && GET) {
     const h = await db.byToken(m[1]);
     const name = decodeURIComponent(m[2]);
-    const f = (h?.previews || []).find((x) => x.name === name);
+    const fin = (h?.finals || []).find((x) => x.name === name && isMedia(x));
+    const old = !fin && (h?.previews || []).find((x) => x.name === name);
+    const f = fin || old;
     if (!f) return html(404, views.message('Not found', 'No such preview.'));
-    const key = h.status === 'awaiting_payment' ? (f.wm?.status === 'ready' ? files.keyOf(h.id, 'preview-wm', f.wm.file) : null) : files.keyOf(h.id, 'preview', name);
+    const [slot, wmSlot] = fin ? ['final', 'final-wm'] : ['preview', 'preview-wm'];
+    const key = h.status === 'awaiting_payment' ? (f.wm?.status === 'ready' ? files.keyOf(h.id, wmSlot, f.wm.file) : null) : files.keyOf(h.id, slot, name);
     if (!key) return new Response('The watermarked preview is not ready yet.', { status: 409, headers: { 'cache-control': 'no-store' } });
     const link = await files.downloadUrl(key);
     return link ? new Response(null, { status: 302, headers: { location: link, 'cache-control': 'no-store' } }) : html(404, views.message('Not found', 'File not found.'));
@@ -205,6 +206,18 @@ async function route(req, env, ctx) {
   }
   if (cookies(req)[PREVIEW_COOKIE]) return previewFallback(req, db, url);
   return html(404, views.message('Not found', 'Page not found.'));
+}
+
+// Sealed notes are encrypted in the database; pages get them decrypted.
+function withNotes(db, env) {
+  const open = async (h) => (h && h.lockedNotes ? { ...h, lockedNotes: await openNotes(h.lockedNotes, env.NOTES_KEY) } : h);
+  return {
+    ...db,
+    get: async (id) => open(await db.get(id)),
+    byToken: async (t) => open(await db.byToken(t)),
+    all: async (o) => Promise.all((await db.all(o)).map(open)),
+    // update() works on the stored (encrypted) record
+  };
 }
 
 async function previewFallback(req, db, url) {
@@ -425,7 +438,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const c = await ctxFor();
     if (c.unpaid.count >= c.unpaid.limit) return html(422, dash.newDelivery(c, { values: f, errors: {} }));
     const { values: v, errors } = await validateDelivery(f);
-    if (Object.keys(errors).length) return html(422, dash.newDelivery(c, { values: { ...f, ...v, checklist: v.checklistRaw }, errors }));
+    if (Object.keys(errors).length) return html(422, dash.newDelivery(c, { values: { ...f, ...v, }, errors }));
     const h = await db.create({
       ownerId: user.id,
       project: v.project,
@@ -433,16 +446,12 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       role: v.role,
       kind: v.kind,
       stagingUrl: v.stagingUrl,
-      sourceUrl: v.sourceUrl,
       previews: [],
       finals: [],
       comments: [],
       amount: v.amount,
       currency: v.currency,
-      githubRepo: v.githubRepo,
-      githubNewOwner: v.githubNewOwner,
-      checklist: v.checklist,
-      lockedNotes: v.lockedNotes,
+      lockedNotes: v.lockedNotes ? await sealNotes(v.lockedNotes, env.NOTES_KEY) : '',
     });
     await db.update(h.id, (x) => log(x, 'info', 'Delivery created.', false));
     return redirect(`/deliveries/${h.id}`);
@@ -452,28 +461,43 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     return h ? html(200, dash.detail(await ctxFor(), h)) : html(404, dash.notFound(await ctxFor()));
   }
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/delete$/))) {
-    if (!(await mine(m[1]))) return html(404, dash.notFound(await ctxFor()));
+    const h = await mine(m[1]);
+    if (!h) return html(404, dash.notFound(await ctxFor()));
+    if (h.status !== 'awaiting_payment') return redirect(`/deliveries/${h.id}`); // the client keeps what they paid for
     await db.remove(m[1]);
     ctx.waitUntil(files.removeDelivery(m[1]).catch((e) => console.error(e.message)));
     return redirect('/deliveries');
+  }
+
+  // Test mode only: shows the freelancer exactly what their client would get after paying.
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/simulate-payment$/))) {
+    const h = await mine(m[1]);
+    if (!h) return html(404, dash.notFound(await ctxFor()));
+    if (!env.STRIPE_SECRET_KEY && h.status === 'awaiting_payment' && readiness(h).ok) {
+      await db.update(h.id, (x) => log(x, 'info', 'Payment simulated by the freelancer (test mode, no money moved).'));
+      await markPaidAndHandOver(env, db, h.id, { method: 'demo', ref: 'simulated' });
+    }
+    return redirect(`/deliveries/${h.id}`);
   }
 
   // Uploads, step 1: a one-time URL the browser uploads the file to directly.
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/upload-url$/))) {
     const h = await mine(m[1]);
     if (!h) return json(404, { ok: false, error: 'No such delivery' });
+    if (h.status !== 'awaiting_payment') return json(409, { ok: false, error: 'Your client has paid, so the files are locked.' });
     if (!files.enabled) return json(500, { ok: false, error: 'File storage is not set up on the server.' });
     const b = await req.json().catch(() => ({}));
     const slot = b.slot;
     const name = safeName(b.name);
-    if (!['preview', 'final', 'preview-wm'].includes(slot)) return json(400, { ok: false, error: 'Unknown upload slot' });
+    if (!['final', 'final-wm'].includes(slot)) return json(400, { ok: false, error: 'Unknown upload slot' });
     if (!(b.size > 0)) return json(400, { ok: false, error: 'This file is empty.' });
     if (b.size > MAX_BYTES)
       return json(400, { ok: false, error: `${name} is over 50 MB. For big files (like 4K masters), put them in Google Drive or Dropbox and add that link as the source files link: it unlocks after payment.` });
-    if (slot === 'preview' && !PREVIEWABLE.has(typeOf(name))) return json(400, { ok: false, error: 'Previews must be an image or a video: PNG, JPG, WebP, GIF, MP4, MOV or WebM.' });
-    if (slot === 'preview-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
+    if (slot === 'final-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
+    // Images and videos get a watermarked copy made from this exact file, which is what the client sees.
+    const wm = slot === 'final' && PREVIEWABLE.has(typeOf(name)) ? kindOf(name) : null;
     try {
-      return json(200, { ok: true, name, url: await files.uploadUrl(files.keyOf(h.id, slot, name)), watermark: slot === 'preview' ? kindOf(name) : null });
+      return json(200, { ok: true, name, url: await files.uploadUrl(files.keyOf(h.id, slot, name)), watermark: wm });
     } catch (e) {
       return json(500, { ok: false, error: e.message });
     }
@@ -482,44 +506,50 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/uploaded$/))) {
     const h = await mine(m[1]);
     if (!h) return json(404, { ok: false, error: 'No such delivery' });
+    if (h.status !== 'awaiting_payment') return json(409, { ok: false, error: 'Your client has paid, so the files are locked.' });
     const b = await req.json().catch(() => ({}));
-    const slot = b.slot === 'preview' ? 'preview' : 'final';
     const name = safeName(b.name);
-    const got = await files.inspect(files.keyOf(h.id, slot, name));
-    if (!got) return json(400, { ok: false, error: `${name} didn't finish uploading. Try again.` });
     const type = typeOf(name);
-    const bad = async (msg) => {
-      await files.remove([files.keyOf(h.id, slot, name)]);
+    const media = PREVIEWABLE.has(type);
+    const key = files.keyOf(h.id, 'final', name);
+    const got = await files.inspect(key, media ? 65536 : 32);
+    if (!got) return json(400, { ok: false, error: `${name} didn't finish uploading. Try again.` });
+    const bad = async (msg, extra = []) => {
+      await files.remove([key, ...extra]);
       return json(400, { ok: false, error: msg });
     };
-    if (slot === 'preview' && !looksLike(got.bytes, type))
-      return bad(`${name} isn't a real ${kindOf(name) === 'video' ? 'video' : 'image'} file, even though it's named like one. Export it again and re-upload.`);
     let wm = null;
-    if (slot === 'preview') {
+    if (media) {
+      if (!looksLike(got.bytes, type))
+        return bad(`${name} isn't a real ${kindOf(name) === 'video' ? 'video' : 'image'} file, even though it's named like one. Export it again and re-upload.`);
       const wmName = safeName(b.wmFile);
-      const w = wmName && (await files.inspect(files.keyOf(h.id, 'preview-wm', wmName)));
+      const wmKey = files.keyOf(h.id, 'final-wm', wmName);
+      const w = wmName && wmName.startsWith(name + '.') && (await files.inspect(wmKey, 65536));
       if (!w || !w.size) return bad(`The watermarked copy of ${name} didn't upload. Try again.`);
+      // The copy must have the same shape as the original, so it can't be a different picture.
+      if (kindOf(name) === 'image') {
+        const o = imageSize(got.bytes), c = imageSize(w.bytes);
+        if (o && c && Math.abs(o.w / o.h - c.w / c.h) > 0.02) return bad(`The preview of ${name} doesn't match the file. Upload it again.`, [wmKey]);
+      }
       wm = { status: 'ready', file: wmName };
     }
     const saved = { name, size: got.size, type, kind: kindOf(name), ...(wm ? { wm } : {}) };
     await db.update(h.id, (x) => {
-      const key = slot === 'preview' ? 'previews' : 'finals';
-      x[key] = (x[key] || []).filter((f) => f.name !== name).concat(saved);
-      log(x, 'info', `${slot === 'preview' ? 'Preview' : 'Deliverable'} uploaded: ${name}.`, false);
+      x.finals = (x.finals || []).filter((f) => f.name !== name).concat(saved);
+      log(x, 'info', `File uploaded: ${name}.`, false);
     });
     return json(200, { ok: true, file: saved });
   }
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/file\/delete$/))) {
     const h = await mine(m[1]);
     if (!h) return html(404, dash.notFound(await ctxFor()));
+    if (h.status !== 'awaiting_payment') return redirect(`/deliveries/${h.id}#files`); // locked once paid
     const f = await form(req);
     const slot = f.slot === 'preview' ? 'preview' : 'final';
     const name = safeName(f.name);
     const keys = [files.keyOf(h.id, slot, name)];
-    if (slot === 'preview') {
-      const prev = (h.previews || []).find((y) => y.name === name);
-      if (prev?.wm?.file) keys.push(files.keyOf(h.id, 'preview-wm', prev.wm.file));
-    }
+    const entry = (slot === 'preview' ? h.previews : h.finals || []).find((y) => y.name === name);
+    if (entry?.wm?.file) keys.push(files.keyOf(h.id, slot + '-wm', entry.wm.file));
     ctx.waitUntil(files.remove(keys).catch((e) => console.error(e.message)));
     await db.update(h.id, (x) => {
       const key = slot === 'preview' ? 'previews' : 'finals';
