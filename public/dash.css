@@ -236,3 +236,7 @@
 .auth-switch { text-align: center; margin-top: 18px; color: var(--muted); font-size: 14px; }
 .dash .notice { display: block; line-height: 1.6; font-size: 13.5px; }
 .dash .notice b { margin-right: 4px; }
+.auth-ok { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--lime) 9%, transparent); color: var(--lime); font-size: 14px; }
+.auth-card form + form { margin-top: 8px; }
+.auth-alt { text-align: center; }
+.hint-line a { color: var(--muted); }

@@ -97,5 +97,26 @@ export function makeDb(D) {
     return true;
   }
 
-  return { all, get, byToken, create, update, remove, user, userByEmail, userWithHash, createUser, updateUser, addSession, sessionUser, removeSession, allow };
+  const removeUserSessions = (userId) => D.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
+
+  // ---------- one-time email links ----------
+  async function addToken(hash, userId, kind, ms) {
+    await D.batch([
+      D.prepare('DELETE FROM tokens WHERE expires < ? OR (user_id = ? AND kind = ?)').bind(Date.now(), userId, kind),
+      D.prepare('INSERT INTO tokens (hash, user_id, kind, expires) VALUES (?, ?, ?, ?)').bind(hash, userId, kind, Date.now() + ms),
+    ]);
+  }
+  // Returns the user id and deletes the token (single use). null if unknown or expired.
+  async function useToken(hash, kind) {
+    const t = await D.prepare('SELECT user_id, expires FROM tokens WHERE hash = ? AND kind = ?').bind(hash, kind).first();
+    if (!t) return null;
+    await D.prepare('DELETE FROM tokens WHERE hash = ?').bind(hash).run();
+    return t.expires < Date.now() ? null : t.user_id;
+  }
+  const peekToken = async (hash, kind) => {
+    const t = await D.prepare('SELECT user_id, expires FROM tokens WHERE hash = ? AND kind = ?').bind(hash, kind).first();
+    return t && t.expires >= Date.now() ? t.user_id : null;
+  };
+
+  return { all, get, byToken, create, update, remove, user, userByEmail, userWithHash, createUser, updateUser, addSession, sessionUser, removeSession, removeUserSessions, addToken, useToken, peekToken, allow };
 }

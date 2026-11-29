@@ -16,6 +16,7 @@ import { makeStorage, MAX_BYTES, typeOf, kindOf, safeName, looksLike, PREVIEWABL
 import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry, countryOptions, COUNTRIES } from './money.js';
 import { markPaidAndHandOver, log } from './handover.js';
 import { proxy } from './proxy.js';
+import { sendVerify, sendReset } from './email.js';
 
 const { readiness } = roles;
 const { validateDelivery } = validate;
@@ -230,6 +231,11 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const t = cookies(req)[SESSION_COOKIE];
     return t ? db.sessionUser(await sha256hex(t)) : null;
   };
+  const emailVerify = async (u) => {
+    const t = newToken();
+    await db.addToken(await sha256hex(t), u.id, 'verify', 3 * 864e5);
+    await sendVerify(env, u.email, u.name.split(' ')[0], `${DASH_URL}/verify?token=${t}`);
+  };
   const startSession = async (userId) => {
     const t = newToken();
     await db.addSession(await sha256hex(t), userId, SESSION_DAYS);
@@ -258,7 +264,50 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     if (!(await db.allow('s:' + ip, 5, 60 * 60e3))) return html(429, dash.authPage({ mode, values, error: 'Too many sign-ups from this network. Try again in an hour.' }));
     const u = await db.createUser({ email: values.email, name: values.name, passwordHash: await hashPassword(String(f.password)) });
     if (!u) return html(422, dash.authPage({ mode, values, errors: { email: 'There is already an account with this email. Log in instead.' } }));
+    ctx.waitUntil(emailVerify(u).catch((e) => console.error('Verify email failed:', e.message)));
     return redirect('/?welcome=1', { 'set-cookie': await startSession(u.id) });
+  }
+
+  // ---- email links ----
+  // Confirm email: the link alone proves the person can read that inbox.
+  if (GET && p === '/verify') {
+    const uid = await db.useToken(await sha256hex(url.searchParams.get('token') || ''), 'verify');
+    if (!uid) return html(400, dash.authPage({ mode: 'done', title: 'That link has expired', text: 'Log in and we will send you a fresh confirmation email.' }));
+    await db.updateUser(uid, (x) => (x.verified = true));
+    return redirect('/?welcome=1');
+  }
+  if (p === '/forgot') {
+    if (GET) return html(200, dash.authPage({ mode: 'forgot' }));
+    const f = await form(req);
+    const email = normEmail(f.email);
+    const sent = dash.authPage({ mode: 'done', title: 'Check your email', text: `If there's a Haldo account for <b>${views.esc(email)}</b>, we just sent it a link to set a new password. It works for 1 hour.` });
+    if (!(await db.allow('f:' + clientIp(req), 5, 60 * 60e3)) || !(await db.allow('fe:' + email, 3, 60 * 60e3))) return html(200, sent);
+    const u = await db.userByEmail(email);
+    if (u) {
+      const t = newToken();
+      await db.addToken(await sha256hex(t), u.id, 'reset', 60 * 60e3);
+      ctx.waitUntil(sendReset(env, u.email, `${DASH_URL}/reset?token=${t}`).catch((e) => console.error('Reset email failed:', e.message)));
+    }
+    return html(200, sent); // same answer either way, so nobody can test which emails have accounts
+  }
+  if (p === '/reset') {
+    const expired = () => html(400, dash.authPage({ mode: 'done', title: 'That link has expired', text: 'Reset links work once, for 1 hour. <a href="/forgot">Send a new one</a>.' }));
+    if (GET) {
+      const t = url.searchParams.get('token') || '';
+      return (await db.peekToken(await sha256hex(t), 'reset')) ? html(200, dash.authPage({ mode: 'reset', token: t })) : expired();
+    }
+    const f = await form(req);
+    const pw = String(f.password || '');
+    if (pw.length < 10 || pw.length > 200) return html(422, dash.authPage({ mode: 'reset', token: f.token, errors: { password: 'Use at least 10 characters.' } }));
+    const uid = await db.useToken(await sha256hex(f.token || ''), 'reset');
+    if (!uid) return expired();
+    const hash = await hashPassword(pw);
+    await db.updateUser(uid, (x) => {
+      x.passwordHash = hash;
+      x.verified = true; // they proved they can read this inbox
+    });
+    await db.removeUserSessions(uid); // log out everywhere else
+    return redirect('/', { 'set-cookie': await startSession(uid) });
   }
   if (POST && p === '/logout') {
     const t = cookies(req)[SESSION_COOKIE];
@@ -270,6 +319,15 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   if (!user) {
     if (GET) return redirect('/login' + (p !== '/' ? `?next=${encodeURIComponent(p + url.search)}` : ''));
     return json(401, { ok: false, error: 'Your session ended. Log in again.' });
+  }
+  // Until the email is confirmed, the account can only see the "confirm your email" screen.
+  if (env.RESEND_API_KEY && !user.verified) {
+    if (POST && p === '/verify/resend') {
+      if (await db.allow('v:' + user.id, 3, 60 * 60e3)) ctx.waitUntil(emailVerify(user).catch((e) => console.error('Verify email failed:', e.message)));
+      return html(200, dash.authPage({ mode: 'check', email: user.email, notice: 'Sent. It can take a minute to arrive.' }));
+    }
+    if (GET) return html(200, dash.authPage({ mode: 'check', email: user.email }));
+    return json(403, { ok: false, error: 'Confirm your email first.' });
   }
   const mine = async (hid) => {
     const h = await db.get(hid);
