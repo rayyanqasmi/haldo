@@ -45,8 +45,8 @@ With no `.env` it runs in **demo mode**: the pay button doesn't charge anything,
 2. In Render, click **New → Blueprint** and pick the repo. Render reads `render.yaml`.
 3. When it asks for `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `GITHUB_TOKEN`, leave them empty to stay in demo mode, or paste test keys.
 4. Under **Settings → Custom Domains**, add both `haldo.app` and `dashboard.haldo.app`, then create the DNS records Render shows at your registrar. The dashboard only works on the `dashboard.` subdomain, so it needs the domain in place.
-5. Open **Environment** to copy the generated `ADMIN_PASSWORD`. Log in at `https://dashboard.haldo.app` with the username `admin`.
-6. For Stripe, add a webhook to `https://haldo.app/webhooks/stripe` for `checkout.session.completed`, then put its `whsec_…` secret in `STRIPE_WEBHOOK_SECRET`.
+5. Open `https://dashboard.haldo.app`, create your account, and set `ADMIN_EMAIL` to that email so you also see the early-access list.
+6. For Stripe, turn on **Connect** in the Stripe dashboard (freelancers get paid through it), add a webhook to `https://pay.haldo.app/webhooks/stripe` for `checkout.session.completed`, then put its `whsec_…` secret in `STRIPE_WEBHOOK_SECRET`.
 
 The disk needs a paid instance (Starter or above). Without a disk, every redeploy wipes the data.
 
@@ -59,7 +59,9 @@ Copy `.env.example` to `.env` for local runs.
 | `STRIPE_SECRET_KEY` | Real Stripe Checkout. Start with a `sk_test_` key. |
 | `STRIPE_WEBHOOK_SECRET` | Backup confirmation if the client closes the tab after paying. |
 | `GITHUB_TOKEN` | Real repo transfers. The token needs admin rights on the repo. |
-| `ADMIN_PASSWORD` | Dashboard password (username `admin`). Required when `NODE_ENV=production`. |
+| `ADMIN_EMAIL` | The Haldo owner's account. It also sees the early-access list and server status. |
+| `STRIPE_PLATFORM_COUNTRY` | Country of Haldo's Stripe account (default `US`). Freelancers in other countries get payout-only accounts. |
+| `UNPAID_LIMIT` | Most unpaid deliveries per freelancer at once (default 5). |
 | `BASE_URL` | The website, e.g. `https://haldo.app`. Client links use it. Defaults to `RENDER_EXTERNAL_URL`. |
 | `DASHBOARD_URL` | The dashboard. Defaults to the `dashboard.` subdomain of `BASE_URL`. |
 | `DATA_DIR` | Where `db.json` and uploads live (a persistent disk in production). |

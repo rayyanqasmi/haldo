@@ -27,9 +27,11 @@ services:
       # Visiting pay.haldo.app/ itself sends people to the website.
       - key: MARKETING_URL
         value: https://haldo.app
-      # Dashboard login is user "admin" + this password. Render generates it; read it under Environment.
-      - key: ADMIN_PASSWORD
-        generateValue: true
+      # Freelancers sign up on the dashboard. Put your own account's email here to see the early-access list.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: STRIPE_PLATFORM_COUNTRY
+        value: US
       # Optional. Leave empty to stay in demo mode. Use sk_test_ keys until you've tested end to end.
       - key: STRIPE_SECRET_KEY
         sync: false

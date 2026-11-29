@@ -100,7 +100,7 @@ Searches were reasonably thorough, but they don't prove nobody else does this.
 - Jobs still pending are re-queued when the server starts.
 
 ### Production hardening (done, tested locally in production mode)
-- `NODE_ENV=production` refuses to start without `ADMIN_PASSWORD`. The dashboard uses basic auth with the user `admin`.
+- Freelancers sign up and log in (scrypt-hashed passwords, 30-day session cookies). Each sees only their own deliveries. `ADMIN_EMAIL` marks the Haldo owner's account (early-access list, server status).
 - Cookies get the Secure flag.
 - The client IP comes from X-Forwarded-For.
 - `/healthz` endpoint.
@@ -193,11 +193,11 @@ On Windows, ffmpeg is installed via winget, which puts it on PATH.
   - one Docker web service, `haldo`, on the `starter` plan (about $7/mo)
   - health check at `/healthz`
   - a 10 GB disk, `haldo-data`, mounted at `/var/data`
-  - env vars: `NODE_ENV=production`, `DATA_DIR=/var/data`, `ADMIN_PASSWORD` (Render generates it), and `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GITHUB_TOKEN` (`sync: false`, left empty for demo mode)
+  - env vars: `NODE_ENV=production`, `DATA_DIR=/var/data`, `ADMIN_EMAIL`, and `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GITHUB_TOKEN` (`sync: false`, left empty for demo mode)
 - **Git:** the repo is initialized on `main` and all files are staged, but **nothing is committed yet**. This machine has no git identity. The user needs to supply a name and email; suggest their GitHub noreply address (`username@users.noreply.github.com`). The commit should end with the attribution line Claude Code provides.
 - **Steps left (the user creates accounts and enters keys themselves; Claude never does):**
   1. The user creates an empty **private** GitHub repo. Claude commits and pushes, with the user's OK.
-  2. The user signs up at Render, clicks New → Blueprint, picks the repo, and leaves the keys empty for demo mode. They copy `ADMIN_PASSWORD` from Environment and log in at `/admin` as `admin`.
+  2. The user signs up at Render, clicks New → Blueprint, picks the repo, and leaves the keys empty for demo mode. They create their account on the dashboard and set `ADMIN_EMAIL` to it.
   3. The user buys haldo.app (Cloudflare Registrar or Porkbun, roughly $12–20/yr). Then they add **both** `haldo.app` and `dashboard.haldo.app` in Render under Settings → Custom Domains, plus the DNS records Render shows. `render.yaml` sets `BASE_URL=https://haldo.app`. The dashboard only works on the subdomain, so it needs the domain.
   4. Add a Stripe **test** key and a webhook to `/webhooks/stripe` for `checkout.session.completed`. Do one test payment, then switch to live keys.
   5. Get 5–10 real freelancers to use it with a client who owes them money. That's the real test.

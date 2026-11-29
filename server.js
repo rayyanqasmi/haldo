@@ -57,6 +57,8 @@ for (const h of store.all())
 const { validateDelivery } = require('./lib/validate');
 const dash = require('./lib/dash');
 const { readiness } = require('./lib/roles');
+const auth = require('./lib/auth');
+const payouts = require('./lib/payouts');
 
 const PORT = Number(process.env.PORT || 3000);
 // Render sets RENDER_EXTERNAL_URL automatically; BASE_URL wins if you add a custom domain.
@@ -74,10 +76,10 @@ const DASH_URL = (
 const DASH_HOST = new URL(DASH_URL).host.toLowerCase();
 const SECURE = BASE_URL.startsWith('https://');
 const PROD = process.env.NODE_ENV === 'production';
-if (PROD && !process.env.ADMIN_PASSWORD) {
-  console.error('Refusing to start: set ADMIN_PASSWORD so the dashboard is not open to the internet.');
-  process.exit(1);
-}
+// Haldo's own account (sees the early-access list). Everyone else is a regular freelancer.
+const ADMIN_EMAIL = auth.normEmail(process.env.ADMIN_EMAIL || '');
+const loginLimit = auth.limiter(10, 10 * 60e3);
+const signupLimit = auth.limiter(5, 60 * 60e3);
 // Behind a host's proxy the socket address is the proxy; the first X-Forwarded-For hop is the client.
 const clientIp = (req) => (PROD && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
 const COOKIE = 'haldo_preview';
@@ -111,24 +113,35 @@ const cookies = (req) =>
       .map(([k, ...v]) => [k, decodeURIComponent(v.join('='))])
   );
 
-function adminAuthOk(req) {
-  const pw = process.env.ADMIN_PASSWORD;
-  if (!pw) return true;
-  const m = (req.headers.authorization || '').match(/^Basic (.+)$/);
-  if (!m) return false;
-  const [user, pass] = Buffer.from(m[1], 'base64').toString().split(':');
-  const a = Buffer.from(`${user}:${pass}`);
-  const b = Buffer.from(`admin:${pw}`);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function currentUser(req) {
+  const t = cookies(req)[auth.SESSION_COOKIE];
+  return t ? store.sessionUser(auth.hashToken(t)) : null;
 }
+function startSession(userId) {
+  const t = auth.newToken();
+  store.addSession(auth.hashToken(t), userId, auth.SESSION_DAYS);
+  return auth.sessionCookie(t, SECURE);
+}
+// Only redirect back to our own paths after login.
+const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)[\w\-/?=&%.#]*$/.test(n) && !n.startsWith('/login') ? n : '/');
+// Checked when no account matches, so a missing account takes as long as a wrong password.
+const DUMMY_HASH = 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64');
 
 // Everything the dashboard pages need besides the deliveries themselves.
-function dashCtx() {
+function dashCtx(user) {
   const key = process.env.STRIPE_SECRET_KEY || '';
+  const isAdmin = Boolean(ADMIN_EMAIL) && user.email === ADMIN_EMAIL;
+  const mineAll = store.all(user.id);
   return {
-    all: store.all(),
-    // Landing-page signups: Haldo's own list, kept off the sidebar (open /waitlist directly).
-    waitlist: store.waitlist(),
+    user,
+    isAdmin,
+    all: mineAll,
+    // Landing-page signups: Haldo's own list, only for the Haldo admin account.
+    waitlist: isAdmin ? store.waitlist() : [],
+    payout: payouts.payoutState(user),
+    countries: payouts.countryOptions(),
+    unpaid: { count: payouts.unpaidCount(user.id), limit: payouts.UNPAID_LIMIT },
+    freeLeft: !mineAll.some((h) => h.payment && h.payment.method !== 'demo'),
     env: {
       baseUrl: BASE_URL,
       baseHost: new URL(BASE_URL).host,
@@ -137,7 +150,6 @@ function dashCtx() {
       webhook: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
       github: Boolean(process.env.GITHUB_TOKEN),
       ffmpeg: watermark.isAvailable(),
-      password: Boolean(process.env.ADMIN_PASSWORD),
     },
   };
 }
@@ -234,6 +246,9 @@ async function handle(req, res) {
     if (h.status !== 'awaiting_payment') return redirect(res, `/h/${h.token}`);
     if (!readiness(h).ok)
       return redirect(res, `/h/${h.token}?error=${encodeURIComponent("Your freelancer hasn't finished preparing this delivery yet, so it can't be paid.")}`);
+    const owner = h.ownerId ? store.user(h.ownerId) : null;
+    if (stripe.enabled() && payouts.payoutState(owner) !== 'ready')
+      return redirect(res, `/h/${h.token}?error=${encodeURIComponent("Your freelancer hasn't finished setting up payouts yet, so this can't be paid. Let them know.")}`);
     const f = await parseForm(req);
     if (f.approve !== 'yes' || !/\p{L}.*\p{L}/u.test(f.name || ''))
       return redirect(res, `/h/${h.token}?error=${encodeURIComponent('Enter your real name and tick the approval box.')}`);
@@ -248,7 +263,9 @@ async function handle(req, res) {
       return redirect(res, `/h/${h.token}`);
     }
     try {
-      const session = await stripe.createCheckout(store.get(h.id), BASE_URL);
+      const cur = store.get(h.id);
+      const { fee } = payouts.feeFor(cur);
+      const session = await stripe.createCheckout(cur, BASE_URL, { destination: owner.stripe.account, fee });
       return redirect(res, session.url);
     } catch (e) {
       return redirect(res, `/h/${h.token}?error=${encodeURIComponent('Payment could not start: ' + e.message)}`);
@@ -263,7 +280,7 @@ async function handle(req, res) {
       try {
         const s = await stripe.getSession(sid);
         if (s.payment_status === 'paid' && s.metadata?.token === h.token)
-          await markPaidAndHandOver(h.id, { method: 'stripe', ref: s.payment_intent || s.id });
+          await markPaidAndHandOver(h.id, { method: 'stripe', ref: s.payment_intent || s.id, fee: Number(s.metadata?.fee || 0) });
       } catch (e) {
         console.error('Stripe verify failed:', e.message);
       }
@@ -329,7 +346,7 @@ async function handle(req, res) {
     if (event.type === 'checkout.session.completed' && event.data.object.payment_status === 'paid') {
       const s = event.data.object;
       const h = store.byToken(s.metadata?.token || '');
-      if (h) await markPaidAndHandOver(h.id, { method: 'stripe', ref: s.payment_intent || s.id });
+      if (h) await markPaidAndHandOver(h.id, { method: 'stripe', ref: s.payment_intent || s.id, fee: Number(s.metadata?.fee || 0) });
     }
     res.writeHead(200);
     return res.end('ok');
@@ -351,30 +368,129 @@ async function handle(req, res) {
 
 // ---------- dashboard (dashboard.haldo.app) ----------
 async function dashboard(req, res, url) {
-  if (!adminAuthOk(req)) {
-    res.writeHead(401, { 'www-authenticate': 'Basic realm="Haldo dashboard"', 'content-type': 'text/plain' });
-    return res.end('Login required');
-  }
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = (re) => p.match(re);
   const GET = req.method === 'GET' || req.method === 'HEAD';
   const POST = req.method === 'POST';
   let match;
 
-  if (GET && p === '/') return send(res, 200, dash.overview(dashCtx()));
+  // Forms only from our own pages (the session cookie is SameSite=Lax as well).
+  if (POST && req.headers.origin && req.headers.origin !== 'null') {
+    let ok = false;
+    try {
+      ok = new URL(req.headers.origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+    } catch {}
+    if (!ok) return send(res, 403, views.message('Blocked', 'That form came from another site.'));
+  }
+
+  // ---- log in / sign up / log out ----
+  if (p === '/login' || p === '/signup') {
+    const mode = p.slice(1);
+    if (GET) return currentUser(req) ? redirect(res, '/') : send(res, 200, dash.authPage({ mode, next: url.searchParams.get('next') || '' }));
+    if (!POST) return send(res, 405, views.message('Not allowed', ''));
+    const f = await parseForm(req);
+    const ip = clientIp(req);
+    if (mode === 'login') {
+      const email = auth.normEmail(f.email);
+      if (!loginLimit(ip) || !loginLimit('e:' + email))
+        return send(res, 429, dash.authPage({ mode, values: { email }, next: f.next, error: 'Too many attempts. Wait a few minutes and try again.' }));
+      const u = store.userWithHash(email);
+      const ok = await auth.verifyPassword(String(f.password || ''), u ? u.passwordHash : DUMMY_HASH);
+      if (!u || !ok) return send(res, 401, dash.authPage({ mode, values: { email }, next: f.next, error: 'Wrong email or password.' }));
+      res.setHeader('set-cookie', startSession(u.id));
+      return redirect(res, safeNext(f.next));
+    }
+    const { values, errors } = auth.checkSignup(f);
+    if (!Object.keys(errors).length && store.userByEmail(values.email)) errors.email = 'There is already an account with this email. Log in instead.';
+    if (Object.keys(errors).length) return send(res, 422, dash.authPage({ mode, values, errors }));
+    if (!signupLimit(ip)) return send(res, 429, dash.authPage({ mode, values, error: 'Too many sign-ups from this network. Try again in an hour.' }));
+    const u = store.createUser({ email: values.email, name: values.name, passwordHash: await auth.hashPassword(String(f.password)) });
+    if (!u) return send(res, 422, dash.authPage({ mode, values, errors: { email: 'There is already an account with this email. Log in instead.' } }));
+    res.setHeader('set-cookie', startSession(u.id));
+    return redirect(res, '/?welcome=1');
+  }
+  if (POST && p === '/logout') {
+    const t = cookies(req)[auth.SESSION_COOKIE];
+    if (t) store.removeSession(auth.hashToken(t));
+    res.setHeader('set-cookie', auth.clearCookie(SECURE));
+    return redirect(res, '/login');
+  }
+
+  const user = currentUser(req);
+  if (!user) {
+    if (GET) return redirect(res, '/login' + (p !== '/' ? `?next=${encodeURIComponent(p + url.search)}` : ''));
+    res.writeHead(401, { 'content-type': 'application/json' });
+    return res.end('{"ok":false,"error":"Your session ended. Log in again."}');
+  }
+  const ctx = () => dashCtx(store.user(user.id));
+  const mine = (hid) => {
+    const h = store.get(hid);
+    return h && h.ownerId === user.id ? h : null;
+  };
+
+  if (GET && p === '/') return send(res, 200, dash.overview(ctx(), { welcome: url.searchParams.has('welcome') }));
   if (GET && p === '/deliveries')
-    return send(res, 200, dash.deliveries(dashCtx(), { filter: url.searchParams.get('status') || 'all', client: url.searchParams.get('client') || '' }));
-  if (GET && p === '/deliveries/new') return send(res, 200, dash.newDelivery(dashCtx(), {}));
-  if (GET && p === '/clients') return send(res, 200, dash.clients(dashCtx()));
-  if (GET && p === '/payments') return send(res, 200, dash.payments(dashCtx()));
-  if (GET && p === '/waitlist') return send(res, 200, dash.waitlistPage(dashCtx()));
-  if (GET && p === '/settings') return send(res, 200, dash.settings(dashCtx()));
+    return send(res, 200, dash.deliveries(ctx(), { filter: url.searchParams.get('status') || 'all', client: url.searchParams.get('client') || '' }));
+  if (GET && p === '/deliveries/new') return send(res, 200, dash.newDelivery(ctx(), {}));
+  if (GET && p === '/clients') return send(res, 200, dash.clients(ctx()));
+  if (GET && p === '/payments') return send(res, 200, dash.payments(ctx()));
+  if (GET && p === '/waitlist') {
+    const c = ctx();
+    return c.isAdmin ? send(res, 200, dash.waitlistPage(c)) : send(res, 404, dash.notFound(c));
+  }
+  if (GET && p === '/settings') {
+    if (user.stripe?.account && !user.stripe.ready) await payouts.syncAccount(user.id).catch((e) => console.error('Stripe account check failed:', e.message));
+    return send(res, 200, dash.settings(ctx(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts') }));
+  }
+
+  // ---- payouts (Stripe Connect) ----
+  const payoutError = (e) => redirect(res, '/settings?payout_error=' + encodeURIComponent('Stripe said: ' + e.message) + '#payouts');
+  if (POST && p === '/payouts/connect') {
+    if (!stripe.enabled()) return redirect(res, '/settings');
+    const f = await parseForm(req);
+    try {
+      let acct = user.stripe?.account;
+      if (!acct) {
+        const country = String(f.country || '').toUpperCase();
+        if (!payouts.COUNTRIES.includes(country)) return redirect(res, '/settings?payout_error=' + encodeURIComponent('Pick the country you live in.') + '#payouts');
+        const a = await stripe.createAccount({ email: user.email, country, recipient: country !== payouts.PLATFORM_COUNTRY, userId: user.id });
+        acct = a.id;
+        store.updateUser(user.id, (x) => (x.stripe = { account: a.id, country, ready: false, createdAt: new Date().toISOString() }));
+      }
+      const link = await stripe.accountLink(acct, `${DASH_URL}/payouts/refresh`, `${DASH_URL}/payouts/return`);
+      return redirect(res, link.url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
+  if (GET && p === '/payouts/refresh') {
+    if (!user.stripe?.account) return redirect(res, '/settings#payouts');
+    try {
+      return redirect(res, (await stripe.accountLink(user.stripe.account, `${DASH_URL}/payouts/refresh`, `${DASH_URL}/payouts/return`)).url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
+  if (GET && p === '/payouts/return') {
+    await payouts.syncAccount(user.id).catch((e) => console.error('Stripe account check failed:', e.message));
+    return redirect(res, '/settings?payouts=1#payouts');
+  }
+  if (POST && p === '/payouts/dashboard') {
+    if (!user.stripe?.account) return redirect(res, '/settings#payouts');
+    try {
+      return redirect(res, (await stripe.loginLink(user.stripe.account)).url);
+    } catch (e) {
+      return payoutError(e);
+    }
+  }
 
   if (POST && p === '/deliveries/new') {
     const f = await parseForm(req);
+    if (payouts.atUnpaidLimit(user.id)) return send(res, 422, dash.newDelivery(ctx(), { values: f, errors: {} }));
     const { values: v, errors } = await validateDelivery(f);
-    if (Object.keys(errors).length) return send(res, 422, dash.newDelivery(dashCtx(), { values: { ...f, ...v, checklist: v.checklistRaw }, errors }));
+    if (Object.keys(errors).length) return send(res, 422, dash.newDelivery(ctx(), { values: { ...f, ...v, checklist: v.checklistRaw }, errors }));
     const h = store.create({
+      ownerId: user.id,
       project: v.project,
       clientName: v.clientName,
       role: v.role,
@@ -396,11 +512,12 @@ async function dashboard(req, res, url) {
   }
 
   if (GET && (match = m(/^\/deliveries\/([a-f0-9]+)$/))) {
-    const h = store.get(match[1]);
-    if (!h) return send(res, 404, dash.notFound(dashCtx()));
-    return send(res, 200, dash.detail(dashCtx(), h));
+    const h = mine(match[1]);
+    if (!h) return send(res, 404, dash.notFound(ctx()));
+    return send(res, 200, dash.detail(ctx(), h));
   }
   if (POST && (match = m(/^\/deliveries\/([a-f0-9]+)\/delete$/))) {
+    if (!mine(match[1])) return send(res, 404, dash.notFound(ctx()));
     store.remove(match[1]);
     files.removeAll(match[1]);
     return redirect(res, '/deliveries');
@@ -408,7 +525,7 @@ async function dashboard(req, res, url) {
 
   // Raw-body upload (one file per request): ?slot=preview|final&name=...
   if (POST && (match = m(/^\/deliveries\/([a-f0-9]+)\/upload$/))) {
-    const h = store.get(match[1]);
+    const h = mine(match[1]);
     const json = (status, obj) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(obj));
@@ -430,6 +547,7 @@ async function dashboard(req, res, url) {
   }
 
   if (POST && (match = m(/^\/deliveries\/([a-f0-9]+)\/file\/delete$/))) {
+    if (!mine(match[1])) return send(res, 404, dash.notFound(ctx()));
     const f = await parseForm(req);
     const key = f.slot === 'preview' ? 'previews' : 'finals';
     files.removeFile(match[1], f.slot, f.name);
@@ -443,7 +561,7 @@ async function dashboard(req, res, url) {
     return redirect(res, `/deliveries/${match[1]}#files`);
   }
 
-  return send(res, 404, dash.notFound(dashCtx()));
+  return send(res, 404, dash.notFound(ctx()));
 }
 
 function previewFallback(req, res, p) {
@@ -465,4 +583,5 @@ http
     console.log(`Haldo dashboard: ${DASH_URL}`);
     if (!stripe.enabled()) console.log('  Payments: DEMO mode (no STRIPE_SECRET_KEY)');
     if (!process.env.GITHUB_TOKEN) console.log('  GitHub:   DEMO mode (no GITHUB_TOKEN)');
+    if (!ADMIN_EMAIL) console.log('  Admin:    set ADMIN_EMAIL to see the early-access list in the dashboard');
   });
