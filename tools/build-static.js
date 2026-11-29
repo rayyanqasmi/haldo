@@ -55,4 +55,47 @@ fs.writeFileSync(path.join(OUT, '404.html'), `<!doctype html><html lang="en"><he
 <body><div><p style="font-size:22px;font-weight:700;margin:0 0 6px">This page doesn't exist.</p><p style="color:#8d8c95;margin:0 0 16px">The link may be old or mistyped.</p><a href="/">Go to haldo.app</a></div></body></html>
 `);
 
+// Privacy policy and terms (plain pages, same look as the site).
+const legalPage = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title} · Haldo</title><meta name="description" content="${title} for Haldo.">
+<link rel="icon" href="/favicon.ico?v=1" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
+<style>body{margin:0;background:#0b0b0d;color:#f2f1ec;font:16px/1.65 system-ui,-apple-system,'Segoe UI',sans-serif}main{max-width:720px;margin:0 auto;padding:40px 16px 80px}
+a{color:#c6ff3d}h1{font-size:34px;letter-spacing:-.02em;margin:24px 0 4px}h2{font-size:19px;margin:32px 0 6px}p,li{color:#c9c8cf}.muted{color:#8d8c95;font-size:14px}.brand{color:#f2f1ec;text-decoration:none;font-weight:700}</style></head>
+<body><main><a class="brand" href="/">Haldo</a><h1>${title}</h1><p class="muted">Last updated: 29 November 2026</p>${body}</main></body></html>
+`;
+fs.writeFileSync(path.join(OUT, 'privacy.html'), legalPage('Privacy policy', `
+<p>Haldo (haldo.app) helps freelancers deliver work to clients: the client reviews a watermarked preview and the files unlock after payment. This page explains what we store and why.</p>
+<h2>What we collect</h2>
+<ul>
+<li><b>Freelancer accounts:</b> your name, email address and a one-way hash of your password. If you use "Continue with Google", we receive your name and email address from Google. We don't receive your Google password or access to anything else in your Google account.</li>
+<li><b>Deliveries:</b> project and client names, prices, the files you upload, notes you add (stored encrypted) and the activity on each delivery.</li>
+<li><b>Clients:</b> the name a client types when approving work, the time, their IP address, and any feedback notes they leave.</li>
+<li><b>Early-access list:</b> the email address you enter on haldo.app.</li>
+<li><b>Payments:</b> handled by Stripe. We never see or store card numbers; we keep the payment reference and amount.</li>
+</ul>
+<h2>Why we use it</h2>
+<p>Only to run Haldo: to log you in, show your client the work, unlock files after payment, send account emails (confirming your email address, resetting your password) and keep the service secure, for example by limiting repeated login attempts. We don't sell your data and don't use it for advertising.</p>
+<h2>Who processes it for us</h2>
+<ul><li>Cloudflare (hosting and database)</li><li>Supabase (file storage)</li><li>Resend (account emails)</li><li>Stripe (payments, once enabled)</li><li>Google (only if you choose "Continue with Google")</li></ul>
+<h2>Cookies</h2>
+<p>We use one cookie to keep you logged in, and a short-lived one during Google sign-in. No tracking or advertising cookies.</p>
+<h2>How long we keep it</h2>
+<p>Account data stays while your account exists. Paid deliveries stay available to the client who paid for them. To delete your account and data, email us.</p>
+<h2>Contact</h2>
+<p>Questions or requests about your data: <a href="mailto:hello@haldo.app">hello@haldo.app</a></p>`));
+fs.writeFileSync(path.join(OUT, 'terms.html'), legalPage('Terms of service', `
+<p>By using Haldo (haldo.app) you agree to these terms.</p>
+<h2>What Haldo does</h2>
+<p>Haldo lets freelancers share watermarked previews of their work and release the original files to a client once the client pays. Haldo is a tool between a freelancer and their client; it isn't a party to the agreement between them.</p>
+<h2>Your account</h2>
+<p>Keep your login details safe. You're responsible for what happens in your account and for the files you upload: only upload work you have the right to deliver, and nothing illegal or harmful.</p>
+<h2>Payments and fees</h2>
+<p>Real payments are not switched on yet; until they are, Haldo runs in test mode and no money moves. When payments go live, clients pay through Stripe and Haldo's fee is shown on the pricing page before you use it.</p>
+<h2>Files</h2>
+<p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. Files are limited to 50 MB each during beta.</p>
+<h2>Availability</h2>
+<p>Haldo is in early access and provided as it is. We work to keep it running and your data safe, but can't promise it will always be available or error-free.</p>
+<h2>Changes and contact</h2>
+<p>We may update these terms and will change the date above when we do. Questions: <a href="mailto:hello@haldo.app">hello@haldo.app</a></p>`));
+
 for (const f of fs.readdirSync(OUT)) console.log(`out/${f}  ${fs.statSync(path.join(OUT, f)).size} B`);

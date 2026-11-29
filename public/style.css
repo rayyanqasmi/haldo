@@ -245,3 +245,7 @@ button.ts { cursor: pointer; } button.ts:hover { background: var(--lime-hi); }
 .notready { padding: 14px 0 0; } .notready > b { color: var(--amber); font-size: 16px; }
 
 .seal-note { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 2px; }
+
+/* no blinking text cursor when clicking plain text; form fields keep theirs */
+body { caret-color: transparent; }
+input, textarea, select, [contenteditable] { caret-color: var(--lime); }

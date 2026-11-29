@@ -67,13 +67,25 @@ export function imageSize(b) {
   return null;
 }
 
+// "My film, final v2.mp4" -> "My_film_final_v2-1a2b3c4d.mp4" (short hash keeps different names apart).
+export function storageName(name) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 0x01000193) >>> 0;
+  const dot = name.lastIndexOf('.');
+  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  const clean = (x) => x.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/_+/g, '_').replace(/^[_.]+|[_.]+$/g, '');
+  return `${(clean(base) || 'file').slice(0, 80)}-${h.toString(16).padStart(8, '0')}${clean(ext).slice(0, 12) ? '.' + clean(ext.slice(1)).slice(0, 11) : ''}`;
+}
+
 export function makeStorage(env) {
   const BASE = String(env.SUPABASE_URL || '').replace(/\/$/, '');
   const BUCKET = env.SUPABASE_BUCKET || 'haldo';
   const KEY = env.SUPABASE_SERVICE_KEY || '';
   const H = (extra = {}) => ({ apikey: KEY, authorization: `Bearer ${KEY}`, ...extra });
   const path = (key) => key.split('/').map(encodeURIComponent).join('/');
-  const keyOf = (id, slot, name) => `${id}/${slot}/${safeName(name)}`;
+  // Storage keys use only safe characters (storage signs links for names with spaces or commas
+  // inconsistently). The real file name stays in the database and is used for downloads.
+  const keyOf = (id, slot, name) => `${id}/${slot}/${storageName(safeName(name))}`;
 
   async function ensureBucket() {
     const r = await fetch(`${BASE}/storage/v1/bucket`, {
@@ -106,7 +118,16 @@ export function makeStorage(env) {
     });
     if (!r.ok) return null;
     const { signedURL } = await r.json();
-    return `${BASE}/storage/v1${signedURL}${downloadName ? `&download=${encodeURIComponent(downloadName)}` : ''}`;
+    // Storage hands the path back with raw spaces etc.; a browser can't follow that, so encode each segment.
+    const [p, qs = ''] = String(signedURL).split('?');
+    const clean = p.split('/').map((seg) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(seg));
+      } catch {
+        return encodeURIComponent(seg);
+      }
+    }).join('/');
+    return `${BASE}/storage/v1${clean}?${qs}${downloadName ? `&download=${encodeURIComponent(downloadName)}` : ''}`;
   }
 
   // Size and first bytes of an uploaded object, or null if it isn't there.
