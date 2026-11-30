@@ -1,6 +1,7 @@
-<title>Haldo</title>
+<title>Haldo · Get paid before you hand over the files</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="For developers, designers and video editors: clients review the real work with a watermark, approve and pay, and the repo, source files and logins unlock automatically.">
+<link rel="canonical" href="https://haldo.app/">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"Haldo","alternateName":"haldo.app","url":"https://haldo.app/","logo":"https://haldo.app/apple-touch-icon.png","email":"hello@haldo.app"},{"@type":"WebSite","name":"Haldo","alternateName":"haldo.app","url":"https://haldo.app/"},{"@type":"SoftwareApplication","name":"Haldo","applicationCategory":"BusinessApplication","operatingSystem":"Web","url":"https://haldo.app/","description":"Get paid, then hand over: clients review a watermarked preview of the real files, pay, and the originals unlock automatically.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -731,31 +732,21 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
 
   <section class="band" id="pricing">
     <div class="band-head" data-r>
-      <div><div class="eyebrow">// pricing</div><h2>Free until a client pays you.</h2></div>
+      <div><div class="eyebrow">// pricing</div><h2>Free while we’re in beta.</h2></div>
     </div>
     <div class="plans" data-r>
-      <div class="plan">
-        <div class="plan-h"><span>first delivery</span></div>
-        <div class="amt">$0 <small>no fee at all</small></div>
-        <p>Try it on a real client. Your first paid delivery is on us.</p>
-      </div>
       <div class="plan hot">
-        <div class="plan-h"><span>every delivery after</span><span class="tag">no monthly plan</span></div>
-        <div class="amt">3% <small>capped at $25</small></div>
-        <p>Only when a client pays you. Nothing if they don't.</p>
+        <div class="plan-h"><span>right now</span><span class="tag">beta</span></div>
+        <div class="amt">$0 <small>no Haldo fee</small></div>
+        <p>Every delivery is free while Haldo is in beta. Clients pay straight into your own Stripe account.</p>
+      </div>
+      <div class="plan">
+        <div class="plan-h"><span>later</span></div>
+        <div class="amt">Still fair <small>no surprises</small></div>
+        <p>If Haldo ever charges, you'll hear about it well before, and nothing you've already delivered changes.</p>
       </div>
     </div>
-    <div class="fee-calc" data-r style="--d:.15s">
-      <label for="fee-in">Client pays $</label>
-      <input id="fee-in" type="number" min="1" step="1" value="1500" inputmode="numeric">
-      <span>Haldo fee: <output id="fee-out">$25.00</output></span>
-      <span>Stripe's own card fee is separate.</span>
-    </div>
-    <script>
-    (function(){var i=document.getElementById('fee-in'),o=document.getElementById('fee-out');
-      function u(){var v=Math.max(0,Number(i.value)||0);o.textContent='$'+Math.min(v*0.03,25).toFixed(2);o.classList.add('tick');clearTimeout(o._t);o._t=setTimeout(function(){o.classList.remove('tick')},150)}
-      i.addEventListener('input',u);u()})();
-    </script>
+    <p class="fee-calc" data-r style="--d:.15s">Stripe's own card fee comes out of your Stripe balance, like any card payment.</p>
   </section>
 
   <section class="band" id="faq">
@@ -765,13 +756,13 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
     <div class="faq" data-r>
       <div>
         <details><summary>Does my client need an account?</summary><p>No. They open your link, look through the work, type their name to approve and pay by card. That's it.</p></details>
-        <details><summary>What can I deliver with Haldo?</summary><p>Websites and apps (a live preview plus the GitHub repo), design work (Figma files, logo packs, PDFs) and video (a watermarked preview, with the master unlocked after payment).</p></details>
+        <details><summary>What can I deliver with Haldo?</summary><p>Websites and apps (a live preview, with the code as a ZIP), design work (logo packs, PDFs, .fig files) and video (a watermarked preview of the actual file, with the original unlocked after payment).</p></details>
         <details><summary>What if they want changes first?</summary><p>They leave comments on the preview. You upload the new version to the same link, and they only pay once they're happy with it.</p></details>
       </div>
       <div>
-        <details><summary>How do I get paid?</summary><p>Through Stripe, straight into your own Stripe account. Haldo never holds your money.</p></details>
-        <details><summary>What happens the second they pay?</summary><p>The handover runs by itself: the repo transfers to them, files and logins unlock, and the watermark comes off. No waiting on you.</p></details>
-        <details><summary>What stops them from using the preview?</summary><p>The preview is watermarked and the real files stay locked: no source code, no master file, no logins. They can look all they want; they can't launch it.</p></details>
+        <details><summary>How do I get paid?</summary><p>You connect your own Stripe account (free to open, in about 46 countries). Clients pay by card straight into it, and Stripe pays out to your bank. Haldo never holds your money.</p></details>
+        <details><summary>What happens the second they pay?</summary><p>It unlocks by itself: the original files and your notes become downloadable and the watermark comes off. No waiting on you, and you can't pull the files back.</p></details>
+        <details><summary>What stops them from using the preview?</summary><p>The preview is watermarked and the real files stay locked: no source code, no original file. They can look all they want; they can't launch it.</p></details>
       </div>
     </div>
   </section>

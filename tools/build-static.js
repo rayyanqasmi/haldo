@@ -9,7 +9,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'out');
 const SITE = 'https://haldo.app';
-const DESC = 'Get paid, then hand over. Your client reviews the work with a watermark, approves and pays. Then the repo, files and logins unlock.';
+const DESC = 'Haldo (haldo.app) lets freelance video editors, designers and developers get paid before handing over the files. Clients review a watermarked preview of the real work, pay, and the originals unlock automatically.';
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -26,7 +26,7 @@ const head = `<!doctype html>
 <meta name="description" content="${DESC}">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="/favicon.ico?v=1" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=1"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=1"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
 <meta property="og:type" content="website">
 <meta property="og:url" content="${SITE}/">
@@ -45,6 +45,9 @@ const ff = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
 const icon = path.join(ROOT, 'brand', 'haldo-app-icon.png');
 const logo = path.join(ROOT, 'brand', 'haldo-logo-dark.png');
 ff('-i', icon, '-vf', 'scale=32:32', path.join(OUT, 'favicon-32.png'));
+// Google search results need a square icon of at least 48x48 (multiples of 48).
+ff('-i', icon, '-vf', 'scale=48:48', path.join(OUT, 'favicon-48.png'));
+ff('-i', icon, '-vf', 'scale=192:192', path.join(OUT, 'favicon-192.png'));
 ff('-i', icon, '-vf', 'scale=180:180', path.join(OUT, 'apple-touch-icon.png'));
 ff('-i', icon, '-vf', 'scale=48:48', path.join(OUT, 'favicon.ico'));
 ff('-f', 'lavfi', '-i', 'color=c=0x0b0b0d:s=1200x630', '-i', logo,
@@ -58,7 +61,7 @@ fs.writeFileSync(path.join(OUT, '404.html'), `<!doctype html><html lang="en"><he
 // Privacy policy and terms (plain pages, same look as the site).
 const legalPage = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · Haldo</title><meta name="description" content="${title} for Haldo.">
-<link rel="icon" href="/favicon.ico?v=1" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
+<link rel="icon" href="/favicon.ico?v=1" sizes="any"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=1"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=1"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
 <style>body{margin:0;background:#0b0b0d;color:#f2f1ec;font:16px/1.65 system-ui,-apple-system,'Segoe UI',sans-serif}main{max-width:720px;margin:0 auto;padding:40px 16px 80px}
 a{color:#c6ff3d}h1{font-size:34px;letter-spacing:-.02em;margin:24px 0 4px}h2{font-size:19px;margin:32px 0 6px}p,li{color:#c9c8cf}.muted{color:#8d8c95;font-size:14px}.brand{color:#f2f1ec;text-decoration:none;font-weight:700}</style></head>
 <body><main><a class="brand" href="/">Haldo</a><h1>${title}</h1><p class="muted">Last updated: 29 November 2026</p>${body}</main></body></html>
@@ -90,7 +93,7 @@ fs.writeFileSync(path.join(OUT, 'terms.html'), legalPage('Terms of service', `
 <h2>Your account</h2>
 <p>Keep your login details safe. You're responsible for what happens in your account and for the files you upload: only upload work you have the right to deliver, and nothing illegal or harmful.</p>
 <h2>Payments and fees</h2>
-<p>Real payments are not switched on yet; until they are, Haldo runs in test mode and no money moves. When payments go live, clients pay through Stripe and Haldo's fee is shown on the pricing page before you use it.</p>
+<p>Freelancers connect their own Stripe account. Clients pay through Stripe Checkout directly into that account; Haldo never receives or holds the money and only checks with Stripe that a payment was made before unlocking the files. Haldo charges no fee during the beta. Refunds and disputes are handled between the client and the freelancer through Stripe.</p>
 <h2>Files</h2>
 <p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. Files are limited to 50 MB each during beta.</p>
 <h2>Availability</h2>
@@ -98,4 +101,12 @@ fs.writeFileSync(path.join(OUT, 'terms.html'), legalPage('Terms of service', `
 <h2>Changes and contact</h2>
 <p>We may update these terms and will change the date above when we do. Questions: <a href="mailto:hello@haldo.app">hello@haldo.app</a></p>`));
 
+// Search engines: allow everything on haldo.app and point them at the sitemap.
+fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://haldo.app/sitemap.xml\n');
+const today = new Date().toISOString().slice(0, 10);
+fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${['/', '/privacy', '/terms'].map((u) => `  <url><loc>https://haldo.app${u}</loc><lastmod>${today}</lastmod></url>`).join('\n')}
+</urlset>
+`);
 for (const f of fs.readdirSync(OUT)) console.log(`out/${f}  ${fs.statSync(path.join(OUT, f)).size} B`);

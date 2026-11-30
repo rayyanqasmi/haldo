@@ -31,7 +31,17 @@ Plain settings are in `edge/wrangler.toml`. Secrets are set with `npx wrangler s
 | `RESEND_API_KEY` | Sends the confirmation and password-reset emails. Without it, sign-ups aren't asked to confirm their email. |
 | `NOTES_KEY` | Encrypts sealed notes (32 random bytes, base64). |
 | `ADMIN_EMAIL` | The Haldo owner's account: sees the early-access list and server status. |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Real payments through Stripe Connect. Without them Haldo runs in **test mode**: clients can review but can't pay, and freelancers can simulate a payment. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional, for later: Haldo's own Stripe platform account (Stripe Connect, with Haldo's fee). Without them each freelancer connects their own Stripe (see below). |
+
+## Payments (no Haldo Stripe account needed)
+
+Each freelancer connects **their own Stripe** in Settings by pasting a restricted key (Checkout Sessions: Write, nothing else). Full live secret keys are refused.
+
+- The client approves by name and pays on Stripe Checkout, straight into the freelancer's Stripe. Haldo never holds the money and takes no fee in this mode (beta).
+- Haldo unlocks a delivery only after asking Stripe, with that freelancer's key, that a checkout **started from this delivery** was paid for the exact amount and currency. Checked when the client returns from Stripe and whenever the client or freelancer opens the delivery, so a closed tab still unlocks.
+- Keys are encrypted with `NOTES_KEY`; only the last 4 characters are ever shown. Old keys are kept (encrypted) so a payment started before a key swap still registers.
+- Test keys (`rk_test_` / `sk_test_`) work for trying it out: clients pay with Stripe's test card, and both sides see clear "test mode" notes.
+- Without a connected Stripe, clients can review but can't pay, and the freelancer can simulate a payment.
 
 ## Security
 
@@ -45,5 +55,5 @@ Plain settings are in `edge/wrangler.toml`. Secrets are set with `npx wrangler s
 - **Files are limited to 50 MB each** (Supabase free plan). Big masters need a bigger storage plan.
 - **Video previews are watermarked in the freelancer's browser** (Chrome or Edge on a computer; real time, so a 2-minute video takes about 2 minutes). The server checks image previews match their file's shape, but can't yet check videos frame by frame.
 - **Website previews use a watermark overlay**, a deterrent rather than DRM. The client doesn't get the code until they pay.
-- **Real payments need Haldo's own Stripe account** in a country Stripe supports. Until then Haldo is in test mode.
+- **Freelancers need a Stripe account**, which Stripe offers in about 46 countries (not Pakistan, for example). Other payment providers can be added the same way later.
 - **GitHub repo transfer is not available yet**: it needs each freelancer to connect their own GitHub account. Developers upload the code as a ZIP instead.

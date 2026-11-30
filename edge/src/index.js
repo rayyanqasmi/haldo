@@ -19,6 +19,7 @@ import { markPaidAndHandOver, log } from './handover.js';
 import { proxy } from './proxy.js';
 import { sendVerify, sendReset } from './email.js';
 import { googleEnabled, googleStart, googleFinish } from './google.js';
+import * as own from './ownstripe.js';
 
 const { readiness, isMedia } = roles;
 const { validateDelivery } = validate;
@@ -57,6 +58,8 @@ export default {
       // Dashboard pages must not be framed by other sites; /p/ previews are framed by our own client page.
       const url = new URL(req.url);
       if (!url.pathname.startsWith('/p/')) out.headers.set('x-frame-options', 'SAMEORIGIN');
+      // Client links and the dashboard are private: keep them out of Google.
+      out.headers.set('x-robots-tag', 'noindex, nofollow');
       return out;
     } catch (e) {
       console.error(e.stack || e);
@@ -64,6 +67,19 @@ export default {
     }
   },
 };
+
+// Own-Stripe mode: if a checkout for this delivery was paid, unlock it now (also covers a client who closed the tab).
+async function settleFor(env, db, h, owner) {
+  if (env.STRIPE_SECRET_KEY || !h || h.status !== 'awaiting_payment' || !h.checkouts?.length) return h;
+  try {
+    const o = owner || (h.ownerId ? await db.user(h.ownerId) : null);
+    const pay = await own.findPayment(env, o, h);
+    if (pay) return (await markPaidAndHandOver(env, db, h.id, pay)) || h;
+  } catch (e) {
+    console.error('Payment check failed:', e.message);
+  }
+  return h;
+}
 
 async function route(req, env, ctx) {
   const url = new URL(req.url);
@@ -90,9 +106,12 @@ async function route(req, env, ctx) {
 
   // ---- client page ----
   if ((m = p.match(/^\/h\/([\w-]+)$/)) && GET) {
-    const h = await db.byToken(m[1]);
+    let h = await db.byToken(m[1]);
     if (!h) return html(404, views.message('Link not found', 'This link is invalid or was deleted.'));
-    return html(200, views.clientPage(h, { demoPayment: !env.STRIPE_SECRET_KEY, error: url.searchParams.get('error') }));
+    const owner = h.ownerId ? await db.user(h.ownerId) : null;
+    h = await settleFor(env, db, h, owner);
+    const state = payoutState(env, owner);
+    return html(200, views.clientPage(h, { demoPayment: !['ready', 'test'].includes(state), testPayment: state === 'test', error: url.searchParams.get('error') }));
   }
 
   if ((m = p.match(/^\/h\/([\w-]+)\/pay$/)) && POST) {
@@ -101,16 +120,28 @@ async function route(req, env, ctx) {
     const back = (msg) => redirect(`/h/${h.token}?error=${encodeURIComponent(msg)}`);
     if (h.status !== 'awaiting_payment') return redirect(`/h/${h.token}`);
     if (!readiness(h).ok) return back("Your freelancer hasn't finished preparing this delivery yet, so it can't be paid.");
-    if (!env.STRIPE_SECRET_KEY) return back("Payments aren't switched on yet, so this link can't take a payment.");
     const owner = h.ownerId ? await db.user(h.ownerId) : null;
-    if (payoutState(env, owner) !== 'ready')
-      return back("Your freelancer hasn't finished setting up payouts yet, so this can't be paid. Let them know.");
+    const state = payoutState(env, owner);
+    if (state !== 'ready' && !(state === 'test' && !env.STRIPE_SECRET_KEY))
+      return back("Your freelancer hasn't connected payments yet, so this can't be paid. Let them know.");
     const f = await form(req);
     if (f.approve !== 'yes' || !/\p{L}.*\p{L}/u.test(f.name || '')) return back('Enter your real name and tick the approval box.');
     await db.update(h.id, (x) => {
       x.approval = { name: f.name.trim().slice(0, 120), at: new Date().toISOString(), ip: clientIp(req) };
       log(x, 'ok', `Work approved by ${x.approval.name}.`);
     });
+    if (!env.STRIPE_SECRET_KEY) {
+      if (!(await db.allow('pay:' + h.id, 20, 60 * 60e3))) return back('Too many payment attempts. Try again in a bit.');
+      try {
+        const session = await own.startCheckout(env, owner, await db.get(h.id), BASE_URL);
+        await db.update(h.id, (x) => {
+          x.checkouts = [...(x.checkouts || []), { id: session.id, at: new Date().toISOString() }].slice(-5);
+        });
+        return redirect(session.url);
+      } catch (e) {
+        return back('Payment could not start: ' + e.message);
+      }
+    }
     try {
       const cur = await db.get(h.id);
       const { fee } = feeFor(cur, await db.all(cur.ownerId));
@@ -125,7 +156,11 @@ async function route(req, env, ctx) {
     const h = await db.byToken(m[1]);
     if (!h) return html(404, views.message('Link not found', 'This link is invalid.'));
     const sid = url.searchParams.get('session_id');
-    if (env.STRIPE_SECRET_KEY && sid && h.status === 'awaiting_payment') {
+    if (!env.STRIPE_SECRET_KEY) {
+      await settleFor(env, db, h);
+      return redirect(`/h/${h.token}`);
+    }
+    if (sid && h.status === 'awaiting_payment') {
       try {
         const s = await stripe.getSession(sid);
         if (s.payment_status === 'paid' && s.metadata?.token === h.token)
@@ -391,6 +426,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       all,
       waitlist,
       payout: payoutState(env, u),
+      own: !env.STRIPE_SECRET_KEY,
       countries: countryOptions(),
       unpaid: { count: all.filter((h) => h.status === 'awaiting_payment').length, limit: unpaidLimit(env) },
       freeLeft: !all.some((h) => h.payment && h.payment.method !== 'demo'),
@@ -418,6 +454,34 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   if (GET && p === '/settings') {
     if (user.stripe?.account && !user.stripe.ready) await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
     return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts') }));
+  }
+
+  // ---- connect your own Stripe (when Haldo has no platform account) ----
+  if (POST && p === '/payments/own') {
+    if (env.STRIPE_SECRET_KEY) return redirect('/settings#payouts');
+    const back = (msg) => redirect('/settings?payout_error=' + encodeURIComponent(msg) + '#payouts');
+    if (!(await db.allow('k:' + user.id, 10, 60 * 60e3))) return back('Too many tries. Wait a bit and try again.');
+    const key = String((await form(req)).key || '').trim();
+    const bad = own.keyProblem(key);
+    if (bad) return back(bad);
+    try {
+      await own.testKey(env, key);
+    } catch (e) {
+      return back(/permission|restricted/i.test(e.message) ? 'That key works, but it needs "Checkout Sessions: Write" turned on. Edit the key in Stripe and try again.' : 'Stripe said: ' + e.message);
+    }
+    const sealed = await own.sealKey(env, key);
+    await db.updateUser(user.id, (x) => {
+      if (x.ownStripe) x.ownStripeOld = [x.ownStripe, ...(x.ownStripeOld || [])].slice(0, 3);
+      x.ownStripe = sealed;
+    });
+    return redirect('/settings?payouts=1#payouts');
+  }
+  if (POST && p === '/payments/own/disconnect') {
+    await db.updateUser(user.id, (x) => {
+      if (x.ownStripe) x.ownStripeOld = [x.ownStripe, ...(x.ownStripeOld || [])].slice(0, 3);
+      delete x.ownStripe;
+    });
+    return redirect('/settings#payouts');
   }
 
   // ---- payouts (Stripe Connect) ----
@@ -485,7 +549,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     return redirect(`/deliveries/${h.id}`);
   }
   if (GET && (m = p.match(/^\/deliveries\/([a-f0-9]+)$/))) {
-    const h = await mine(m[1]);
+    const h = await settleFor(env, db, await mine(m[1]), await db.user(user.id));
     return h ? html(200, dash.detail(await ctxFor(), h)) : html(404, dash.notFound(await ctxFor()));
   }
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/delete$/))) {
@@ -501,7 +565,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/simulate-payment$/))) {
     const h = await mine(m[1]);
     if (!h) return html(404, dash.notFound(await ctxFor()));
-    if (!env.STRIPE_SECRET_KEY && h.status === 'awaiting_payment' && readiness(h).ok) {
+    if (payoutState(env, await db.user(user.id)) === 'demo' && h.status === 'awaiting_payment' && readiness(h).ok) {
       await db.update(h.id, (x) => log(x, 'info', 'Payment simulated by the freelancer (test mode, no money moved).'));
       await markPaidAndHandOver(env, db, h.id, { method: 'demo', ref: 'simulated' });
     }

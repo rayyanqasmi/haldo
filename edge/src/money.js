@@ -8,7 +8,7 @@ const FEE_CAP = { usd: 2500, eur: 2300, gbp: 2000, cad: 3500, aud: 3900, inr: 21
 export const unpaidLimit = (env) => Number(env.UNPAID_LIMIT || 5);
 export const platformCountry = (env) => String(env.STRIPE_PLATFORM_COUNTRY || 'US').toUpperCase();
 
-const realPaid = (list) => list.filter((h) => h.payment && h.payment.method !== 'demo');
+const realPaid = (list) => list.filter((h) => h.payment && h.payment.method === 'stripe');
 
 // First paid delivery free, then 3% capped at about $25.
 export function feeFor(h, ownerDeliveries) {
@@ -16,8 +16,10 @@ export function feeFor(h, ownerDeliveries) {
   return { fee: Math.min(Math.round(h.amount * FEE_RATE), FEE_CAP[h.currency] ?? 2500), free: false };
 }
 
+// With Haldo's own platform key: Stripe Connect (none / pending / ready).
+// Without it: each freelancer connects their own Stripe (demo = not connected, test = test key, ready = live key).
 export function payoutState(env, user) {
-  if (!env.STRIPE_SECRET_KEY) return 'demo';
+  if (!env.STRIPE_SECRET_KEY) return !user?.ownStripe ? 'demo' : user.ownStripe.mode === 'live' ? 'ready' : 'test';
   if (!user?.stripe?.account) return 'none';
   return user.stripe.ready ? 'ready' : 'pending';
 }

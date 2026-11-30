@@ -256,3 +256,6 @@
 /* no blinking text cursor when clicking plain text; form fields keep theirs */
 body { caret-color: transparent; }
 input, textarea, select, [contenteditable] { caret-color: var(--lime); }
+.steps-mini { margin: 8px 0 4px; padding-left: 20px; color: var(--muted, #8a8f98); font-size: 13.5px; line-height: 1.55; }
+.steps-mini li { margin: 3px 0; }
+.payout-form input { flex: 1 1 260px; width: auto; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
