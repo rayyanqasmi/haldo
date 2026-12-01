@@ -51,11 +51,11 @@ Each freelancer connects **their own Stripe** in Settings by pasting a restricte
 | Plus | $9/month | 10 | 100 MB |
 | Pro | $19/month | 30 | 1 GB |
 
-Billed through Lemon Squeezy (merchant of record: it handles card/PayPal checkout, sales tax and VAT, and pays out to Haldo's bank). Plans switch on only when all of these are set; until then everyone is on the free beta.
+Billed through Creem (merchant of record: it runs the checkout, handles sales tax and VAT, and pays out to Haldo). Plans switch on only when all of these are set; until then everyone is on the free beta.
 
-- Secrets: `LEMON_API_KEY`, `LEMON_WEBHOOK_SECRET`
-- Settings (`wrangler.toml`): `LEMON_STORE_ID`, `LEMON_VARIANT_PLUS`, `LEMON_VARIANT_PRO`
-- Webhook URL: `https://pay.haldo.app/webhooks/lemon` (subscription events)
+- Secrets: `CREEM_API_KEY` (`creem_test_...` uses Creem's sandbox), `CREEM_WEBHOOK_SECRET`
+- Settings (`wrangler.toml`): `CREEM_PRODUCT_PLUS`, `CREEM_PRODUCT_PRO` (product ids)
+- Webhook URL: `https://pay.haldo.app/webhooks/creem` (subscription events)
 - `STORAGE_MAX_MB`: the biggest file the storage accepts. Supabase's free plan stops at 50 MB, so Plus/Pro file sizes above that need a bigger storage plan first.
 
 Deliveries are counted when created (deleting one doesn't give the slot back) and reset on the 1st of each month. A cancelled plan keeps working until the paid month ends.

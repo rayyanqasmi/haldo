@@ -29,6 +29,9 @@ SUPABASE_URL = "https://deogpiomtgydybquavfs.supabase.co"
 SUPABASE_BUCKET = "haldo"
 STRIPE_PLATFORM_COUNTRY = "US"
 UNPAID_LIMIT = "5"
+# Haldo plans, billed through Creem (test-mode product ids; switch to the live ids when Creem approves the store)
+CREEM_PRODUCT_PLUS = "prod_16Fm47ngXoTqZb7vdkMyQJ"
+CREEM_PRODUCT_PRO = "prod_39HcAU0ViCCkY5zhP9mY5V"
 # "Continue with Google" (the secret is GOOGLE_CLIENT_SECRET, set with wrangler secret put)
 GOOGLE_CLIENT_ID = "252848168986-0d5eh0ssh6q7f5f49ckk5u0261ldtlma.apps.googleusercontent.com"
 

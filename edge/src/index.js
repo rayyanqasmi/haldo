@@ -82,10 +82,10 @@ async function settleFor(env, db, h, owner) {
   return h;
 }
 
-// Lemon Squeezy webhook: a freelancer's Haldo subscription started, changed or ended.
-async function lemonWebhook(req, env, db) {
+// Creem webhook: a freelancer's Haldo subscription started, changed or ended.
+async function creemWebhook(req, env, db) {
   const raw = await req.text();
-  if (!(await plans.verifyLemon(raw, req.headers.get('x-signature') || '', env.LEMON_WEBHOOK_SECRET))) return new Response('bad signature', { status: 400 });
+  if (!(await plans.verifyCreem(raw, req.headers.get('creem-signature') || '', env.CREEM_WEBHOOK_SECRET))) return new Response('bad signature', { status: 400 });
   let ev;
   try {
     ev = JSON.parse(raw);
@@ -119,7 +119,7 @@ async function route(req, env, ctx) {
   if (p === '/static/dash.css') return new Response(DASH_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
   if (p === '/static/upload.js') return new Response(UPLOAD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
-  if (p === '/webhooks/lemon' && POST) return lemonWebhook(req, env, db);
+  if (p === '/webhooks/creem' && POST) return creemWebhook(req, env, db);
   if (url.hostname.startsWith('dashboard.') && !p.startsWith('/h/')) return dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL });
 
   if (p === '/' || p === '/favicon.ico') {
@@ -450,7 +450,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       waitlist,
       payout: payoutState(env, u),
       own: !env.STRIPE_SECRET_KEY,
-      billing: plans.billingOn(env),
+      billing: plans.billingOn(env, u),
       plan: plans.planOf(u),
       plans: plans.PLANS,
       used: plans.usedThisMonth(u),
@@ -485,10 +485,10 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts'), billingError: url.searchParams.get('billing_error') || '', upgraded: url.searchParams.has('upgraded') }));
   }
 
-  // ---- Haldo plan: upgrade (Lemon Squeezy checkout) and manage (customer portal) ----
+  // ---- Haldo plan: upgrade (Creem checkout) and manage (customer portal) ----
   if (POST && p === '/billing/upgrade') {
     const back = (msg) => redirect('/settings?billing_error=' + encodeURIComponent(msg) + '#plan');
-    if (!plans.billingOn(env)) return back("Paid plans aren't available yet.");
+    if (!plans.billingOn(env, user)) return back("Paid plans aren't available yet.");
     const plan = String((await form(req)).plan || '');
     if (!['plus', 'pro'].includes(plan)) return back('Pick a plan.');
     const u = await db.user(user.id);
@@ -501,9 +501,9 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   }
   if ((POST || GET) && p === '/billing/manage') {
     const u = await db.user(user.id);
-    if (!u.sub?.id || !plans.billingOn(env)) return redirect('/settings#plan');
+    if (!u.sub?.customer || !plans.billingOn(env, u)) return redirect('/settings#plan');
     try {
-      const url2 = await plans.portalUrl(env, u.sub.id);
+      const url2 = await plans.portalUrl(env, u.sub.customer);
       return url2 ? redirect(url2) : redirect('/settings#plan');
     } catch (e) {
       return redirect('/settings?billing_error=' + encodeURIComponent(e.message) + '#plan');
@@ -644,7 +644,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     if (!(b.size > 0)) return json(400, { ok: false, error: 'This file is empty.' });
     const limit = plans.fileLimit(env, await db.user(user.id));
     if (b.size > limit) {
-      const more = plans.billingOn(env) && limit < plans.PLANS.pro.fileBytes ? ' Upgrade your plan in Settings for bigger files.' : '';
+      const more = plans.billingOn(env, user) && limit < plans.PLANS.pro.fileBytes ? ' Upgrade your plan in Settings for bigger files.' : '';
       return json(400, { ok: false, error: `${name} is over ${plans.fmtSize(limit)}, the most your plan allows per file.${more}` });
     }
     if (slot === 'final-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
