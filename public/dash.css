@@ -259,3 +259,10 @@ input, textarea, select, [contenteditable] { caret-color: var(--lime); }
 .steps-mini { margin: 8px 0 4px; padding-left: 20px; color: var(--muted, #8a8f98); font-size: 13.5px; line-height: 1.55; }
 .steps-mini li { margin: 3px 0; }
 .payout-form input { flex: 1 1 260px; width: auto; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.plancards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.plancard { border: 1px solid var(--line, #25252c); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.plancard.cur { border-color: var(--lime, #c6ff3d); }
+.pc-h { display: flex; justify-content: space-between; align-items: baseline; }
+.pc-price { font-size: 20px; font-weight: 600; } .pc-price small { font-size: 12px; font-weight: 400; opacity: .7; }
+.plancard ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; opacity: .85; flex: 1; }
+@media (max-width: 760px) { .plancards { grid-template-columns: 1fr; } }

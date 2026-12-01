@@ -12,7 +12,7 @@ import DASH_CSS from '../../public/dash.css';
 import UPLOAD_JS from '../../public/upload.js';
 import { makeDb } from './db.js';
 import { hashPassword, verifyPassword, newToken, sha256hex, verifyStripe } from './crypto.js';
-import { makeStorage, MAX_BYTES, typeOf, kindOf, safeName, looksLike, PREVIEWABLE, imageSize } from './storage.js';
+import { makeStorage, typeOf, kindOf, safeName, looksLike, PREVIEWABLE, imageSize } from './storage.js';
 import { sealNotes, openNotes } from './crypto.js';
 import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry, countryOptions, COUNTRIES } from './money.js';
 import { markPaidAndHandOver, log } from './handover.js';
@@ -20,6 +20,7 @@ import { proxy } from './proxy.js';
 import { sendVerify, sendReset } from './email.js';
 import { googleEnabled, googleStart, googleFinish } from './google.js';
 import * as own from './ownstripe.js';
+import * as plans from './plans.js';
 
 const { readiness, isMedia } = roles;
 const { validateDelivery } = validate;
@@ -81,6 +82,27 @@ async function settleFor(env, db, h, owner) {
   return h;
 }
 
+// Lemon Squeezy webhook: a freelancer's Haldo subscription started, changed or ended.
+async function lemonWebhook(req, env, db) {
+  const raw = await req.text();
+  if (!(await plans.verifyLemon(raw, req.headers.get('x-signature') || '', env.LEMON_WEBHOOK_SECRET))) return new Response('bad signature', { status: 400 });
+  let ev;
+  try {
+    ev = JSON.parse(raw);
+  } catch {
+    return new Response('bad json', { status: 400 });
+  }
+  const got = plans.subFromEvent(env, ev);
+  if (got) {
+    await db.updateUser(got.userId, (x) => {
+      // Webhooks can arrive out of order: never let an older update overwrite a newer one.
+      if (x.sub && x.sub.id === got.sub.id && String(x.sub.updatedAt) > String(got.sub.updatedAt)) return;
+      x.sub = got.sub;
+    });
+  }
+  return new Response('ok');
+}
+
 async function route(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname;
@@ -97,6 +119,7 @@ async function route(req, env, ctx) {
   if (p === '/static/dash.css') return new Response(DASH_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
   if (p === '/static/upload.js') return new Response(UPLOAD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
+  if (p === '/webhooks/lemon' && POST) return lemonWebhook(req, env, db);
   if (url.hostname.startsWith('dashboard.') && !p.startsWith('/h/')) return dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL });
 
   if (p === '/' || p === '/favicon.ico') {
@@ -427,6 +450,12 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       waitlist,
       payout: payoutState(env, u),
       own: !env.STRIPE_SECRET_KEY,
+      billing: plans.billingOn(env),
+      plan: plans.planOf(u),
+      plans: plans.PLANS,
+      used: plans.usedThisMonth(u),
+      fileLimit: plans.fmtSize(plans.fileLimit(env, u)),
+      sub: u.sub || null,
       countries: countryOptions(),
       unpaid: { count: all.filter((h) => h.status === 'awaiting_payment').length, limit: unpaidLimit(env) },
       freeLeft: !all.some((h) => h.payment && h.payment.method !== 'demo'),
@@ -453,7 +482,32 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   }
   if (GET && p === '/settings') {
     if (user.stripe?.account && !user.stripe.ready) await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
-    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts') }));
+    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts'), billingError: url.searchParams.get('billing_error') || '', upgraded: url.searchParams.has('upgraded') }));
+  }
+
+  // ---- Haldo plan: upgrade (Lemon Squeezy checkout) and manage (customer portal) ----
+  if (POST && p === '/billing/upgrade') {
+    const back = (msg) => redirect('/settings?billing_error=' + encodeURIComponent(msg) + '#plan');
+    if (!plans.billingOn(env)) return back("Paid plans aren't available yet.");
+    const plan = String((await form(req)).plan || '');
+    if (!['plus', 'pro'].includes(plan)) return back('Pick a plan.');
+    const u = await db.user(user.id);
+    if (plans.planOf(u).id !== 'free' && u.sub?.id) return redirect('/billing/manage');
+    try {
+      return redirect(await plans.checkoutUrl(env, u, plan, `${DASH_URL}/settings?upgraded=1#plan`));
+    } catch (e) {
+      return back('Checkout could not start: ' + e.message);
+    }
+  }
+  if ((POST || GET) && p === '/billing/manage') {
+    const u = await db.user(user.id);
+    if (!u.sub?.id || !plans.billingOn(env)) return redirect('/settings#plan');
+    try {
+      const url2 = await plans.portalUrl(env, u.sub.id);
+      return url2 ? redirect(url2) : redirect('/settings#plan');
+    } catch (e) {
+      return redirect('/settings?billing_error=' + encodeURIComponent(e.message) + '#plan');
+    }
   }
 
   // ---- connect your own Stripe (when Haldo has no platform account) ----
@@ -529,6 +583,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const f = await form(req);
     const c = await ctxFor();
     if (c.unpaid.count >= c.unpaid.limit) return html(422, dash.newDelivery(c, { values: f, errors: {} }));
+    if (c.billing && c.used >= c.plan.deliveries) return html(422, dash.newDelivery(c, { values: f, errors: {} }));
     const { values: v, errors } = await validateDelivery(f);
     if (Object.keys(errors).length) return html(422, dash.newDelivery(c, { values: { ...f, ...v, }, errors }));
     const h = await db.create({
@@ -546,6 +601,10 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       lockedNotes: v.lockedNotes ? await sealNotes(v.lockedNotes, env.NOTES_KEY) : '',
     });
     await db.update(h.id, (x) => log(x, 'info', 'Delivery created.', false));
+    await db.updateUser(user.id, (x) => {
+      const m = plans.monthKey();
+      x.usage = { month: m, count: (x.usage?.month === m ? x.usage.count : 0) + 1 };
+    });
     return redirect(`/deliveries/${h.id}`);
   }
   if (GET && (m = p.match(/^\/deliveries\/([a-f0-9]+)$/))) {
@@ -583,8 +642,11 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const name = safeName(b.name);
     if (!['final', 'final-wm'].includes(slot)) return json(400, { ok: false, error: 'Unknown upload slot' });
     if (!(b.size > 0)) return json(400, { ok: false, error: 'This file is empty.' });
-    if (b.size > MAX_BYTES)
-      return json(400, { ok: false, error: `${name} is over 50 MB. For big files (like 4K masters), put them in Google Drive or Dropbox and add that link as the source files link: it unlocks after payment.` });
+    const limit = plans.fileLimit(env, await db.user(user.id));
+    if (b.size > limit) {
+      const more = plans.billingOn(env) && limit < plans.PLANS.pro.fileBytes ? ' Upgrade your plan in Settings for bigger files.' : '';
+      return json(400, { ok: false, error: `${name} is over ${plans.fmtSize(limit)}, the most your plan allows per file.${more}` });
+    }
     if (slot === 'final-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
     // Images and videos get a watermarked copy made from this exact file, which is what the client sees.
     const wm = slot === 'final' && PREVIEWABLE.has(typeOf(name)) ? kindOf(name) : null;
