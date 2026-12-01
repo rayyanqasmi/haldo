@@ -64,7 +64,7 @@ const legalPage = (title, body) => `<!doctype html><html lang="en"><head><meta c
 <link rel="icon" href="/favicon.ico?v=1" sizes="any"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=1"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=1"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
 <style>body{margin:0;background:#0b0b0d;color:#f2f1ec;font:16px/1.65 system-ui,-apple-system,'Segoe UI',sans-serif}main{max-width:720px;margin:0 auto;padding:40px 16px 80px}
 a{color:#c6ff3d}h1{font-size:34px;letter-spacing:-.02em;margin:24px 0 4px}h2{font-size:19px;margin:32px 0 6px}p,li{color:#c9c8cf}.muted{color:#8d8c95;font-size:14px}.brand{color:#f2f1ec;text-decoration:none;font-weight:700}</style></head>
-<body><main><a class="brand" href="/">Haldo</a><h1>${title}</h1><p class="muted">Last updated: 29 November 2026</p>${body}</main></body></html>
+<body><main><a class="brand" href="/">Haldo</a><h1>${title}</h1><p class="muted">Last updated: 2 December 2026</p>${body}</main></body></html>
 `;
 fs.writeFileSync(path.join(OUT, 'privacy.html'), legalPage('Privacy policy', `
 <p>Haldo (haldo.app) helps freelancers deliver work to clients: the client reviews a watermarked preview and the files unlock after payment. This page explains what we store and why.</p>
@@ -74,12 +74,13 @@ fs.writeFileSync(path.join(OUT, 'privacy.html'), legalPage('Privacy policy', `
 <li><b>Deliveries:</b> project and client names, prices, the files you upload, notes you add (stored encrypted) and the activity on each delivery.</li>
 <li><b>Clients:</b> the name a client types when approving work, the time, their IP address, and any feedback notes they leave.</li>
 <li><b>Early-access list:</b> the email address you enter on haldo.app.</li>
-<li><b>Payments:</b> handled by Stripe. We never see or store card numbers; we keep the payment reference and amount.</li>
+<li><b>Client payments:</b> handled by the freelancer's own Stripe account. We never see or store card numbers; we keep the payment reference and amount.</li>
+<li><b>Plan subscriptions:</b> billed by Creem, our merchant of record. Creem collects your payment details and billing address; we only receive your subscription status, plan and a customer reference.</li>
 </ul>
 <h2>Why we use it</h2>
 <p>Only to run Haldo: to log you in, show your client the work, unlock files after payment, send account emails (confirming your email address, resetting your password) and keep the service secure, for example by limiting repeated login attempts. We don't sell your data and don't use it for advertising.</p>
 <h2>Who processes it for us</h2>
-<ul><li>Cloudflare (hosting and database)</li><li>Supabase (file storage)</li><li>Resend (account emails)</li><li>Stripe (payments, once enabled)</li><li>Google (only if you choose "Continue with Google")</li></ul>
+<ul><li>Cloudflare (hosting and database)</li><li>Supabase (file storage)</li><li>Resend (account emails)</li><li>Stripe (clients' payments to freelancers)</li><li>Creem (plan subscriptions, taxes and invoices)</li><li>Google (only if you choose "Continue with Google")</li></ul>
 <h2>Cookies</h2>
 <p>We use one cookie to keep you logged in, and a short-lived one during Google sign-in. No tracking or advertising cookies.</p>
 <h2>How long we keep it</h2>
@@ -92,12 +93,17 @@ fs.writeFileSync(path.join(OUT, 'terms.html'), legalPage('Terms of service', `
 <p>Haldo lets freelancers share watermarked previews of their work and release the original files to a client once the client pays. Haldo is a tool between a freelancer and their client; it isn't a party to the agreement between them.</p>
 <h2>Your account</h2>
 <p>Keep your login details safe. You're responsible for what happens in your account and for the files you upload: only upload work you have the right to deliver, and nothing illegal or harmful.</p>
-<h2>Payments and fees</h2>
-<p>Freelancers connect their own Stripe account. Clients pay through Stripe Checkout directly into that account; Haldo never receives or holds the money and only checks with Stripe that a payment was made before unlocking the files. Haldo charges no fee during the beta. Refunds and disputes are handled between the client and the freelancer through Stripe.</p>
+<h2>Plans and billing</h2>
+<p>Haldo has a Free plan (2 deliveries a month, files up to 50 MB each), Plus ($9 a month: 10 deliveries, files up to 100 MB each) and Pro ($19 a month: 30 deliveries, files up to 1 GB each). Deliveries are counted when you create them and reset on the 1st of each month. Prices are in US dollars; sales tax or VAT may be added at checkout depending on where you live.</p>
+<p>Paid plans are sold and billed by Creem, our merchant of record, and renew every month until you cancel. You can cancel anytime from Settings → Manage billing; your plan stays on until the end of the month you've paid for and then returns to Free. If something went wrong with a charge, email <a href="mailto:hello@haldo.app">hello@haldo.app</a> within 14 days and we'll make it right, including a refund where appropriate.</p>
+<h2>Client payments</h2>
+<p>Freelancers connect their own Stripe account. Clients pay through Stripe Checkout directly into that account; Haldo never receives or holds that money, takes no cut of it, and only checks with Stripe that a payment was made before unlocking the files. Refunds and disputes about the work are between the client and the freelancer, through Stripe.</p>
 <h2>Files</h2>
-<p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. Files are limited to 50 MB each during beta.</p>
+<p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. File size limits depend on your plan.</p>
+<h2>Not allowed</h2>
+<p>Don't use Haldo for anything illegal, for work you don't have the rights to, for malware, or to mislead or defraud anyone. We may suspend accounts that do.</p>
 <h2>Availability</h2>
-<p>Haldo is in early access and provided as it is. We work to keep it running and your data safe, but can't promise it will always be available or error-free.</p>
+<p>Haldo is a young product and provided as it is. We work to keep it running and your data safe, but can't promise it will always be available or error-free.</p>
 <h2>Changes and contact</h2>
 <p>We may update these terms and will change the date above when we do. Questions: <a href="mailto:hello@haldo.app">hello@haldo.app</a></p>`));
 

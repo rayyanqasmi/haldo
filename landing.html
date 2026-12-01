@@ -426,6 +426,7 @@ th.us{color:var(--lime)}
 .plan li::before{content:"+";font-family:var(--mono);color:var(--lime)}
 .plan li.soon{color:var(--muted)}
 .plan li.soon::before{content:"•";color:var(--amber)}
+.plans3{grid-template-columns:repeat(3,minmax(0,1fr))}.plan-go{margin-top:auto;color:var(--lime);font:500 13px var(--mono);text-decoration:none}.plan-go:hover{text-decoration:underline}.plan-l{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:14px;line-height:1.7}@media(max-width:760px){.plans3{grid-template-columns:1fr}}
 .fee-calc{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font:13px var(--mono);color:var(--muted)}
 .fee-calc input{width:130px;padding:7px 10px;border:1px solid var(--line);border-radius:5px;background:var(--bg2);color:var(--text);font:13px var(--mono)}
 .fee-calc input:focus{outline:none;border-color:var(--lime)}
@@ -537,7 +538,8 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
     <a href="#chat">The problem</a>
     <a href="#pricing">Pricing</a>
     <a href="#faq">FAQ</a>
-    <a class="btn btn-lime" href="#demo">Try the demo</a>
+    <a href="https://dashboard.haldo.app/login">Log in</a>
+    <a class="btn btn-lime" href="https://dashboard.haldo.app/signup">Start free</a>
   </div>
 </div></nav>
 
@@ -572,15 +574,15 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
           <div class="sealed" aria-label="Sealed until payment">
             <div class="sealed-h"><span>sealed until paid</span><em id="seal">sealed</em></div>
             <div id="sealrows">
-              <div class="sealed-r"><span>CMS login</span><b data-open="sam@brewline.coffee">•••••••••</b></div>
-              <div class="sealed-r"><span>.env</span><b data-open="11 variables">•••••</b></div>
+              <div class="sealed-r"><span>Site code</span><b data-open="brewline-site.zip">•••••••••</b></div>
+              <div class="sealed-r"><span>Setup notes</span><b data-open="env vars, hosting">•••••</b></div>
               <div class="sealed-r"><span>Edit guide</span><b data-open="EDITING.md">•••••</b></div>
             </div>
           </div>
           <ul class="steps" id="steps">
             <li><b>✓</b><span>Approved by <span class="appr">Sam Rivera</span></span><time></time></li>
             <li><b>✓</b><span>Payment received</span><time></time></li>
-            <li><b>✓</b><span>Repo → brewline-co</span><time></time></li>
+            <li><b>✓</b><span>Site code unlocked</span><time></time></li>
             <li><b>✓</b><span>Notes unlocked</span><time></time></li>
             <li><b>✓</b><span>Watermark removed</span><time></time></li>
           </ul>
@@ -603,7 +605,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
                 <div class="bw-h">Coffee that shows up <em>for you.</em></div>
                 <p>Fresh roasts at your door every two weeks. Skip or cancel anytime.</p>
                 <div class="bw-ctas"><button type="button" class="bw-b1" data-page="menu">Shop roasts</button><button type="button" class="bw-b2" data-page="contact">Visit the café</button></div>
-                <div class="bw-rate">★★★★★<span>4.9 · 2,140 subscribers</span></div>
+                <div class="bw-rate"><span>Example client site · made up for this demo</span></div>
               </div>
               <div class="bw-art" aria-hidden="true">
                 <i class="bw-disc"></i>
@@ -639,7 +641,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
                 <h5>Come say hi</h5>
                 <p>214 Alder Street<br>Portland, OR 97204</p>
                 <dl><dt>Mon–Fri</dt><dd>7:00 – 15:00</dd><dt>Sat–Sun</dt><dd>8:00 – 14:00</dd><dt>Espresso bar</dt><dd>Walk-ins welcome</dd></dl>
-                <div class="bw-whole"><b>Wholesale</b><span>We roast for 30+ cafés in the city. Ask about a tasting.</span></div>
+                <div class="bw-whole"><b>Wholesale</b><span>We roast for cafés in the city. Ask about a tasting.</span></div>
               </div>
             </div>
           </div>
@@ -695,7 +697,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
             </div>
           </div>
           <div class="wm" id="wm" aria-hidden="true"></div>
-          <div class="lockbar">Preview only · ownership transfers after payment</div>
+          <div class="lockbar">Preview only · the original unlocks after payment</div>
           <div class="confetti" id="confetti" aria-hidden="true"></div>
         </div>
       </div>
@@ -732,21 +734,26 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
 
   <section class="band" id="pricing">
     <div class="band-head" data-r>
-      <div><div class="eyebrow">// pricing</div><h2>Free while we’re in beta.</h2></div>
+      <div><div class="eyebrow">// pricing</div><h2>Pick a plan. No cut of your money.</h2></div>
     </div>
-    <div class="plans" data-r>
+    <div class="plans plans3" data-r>
+      <div class="plan">
+        <div class="plan-h"><span>Free</span></div>
+        <div class="amt">$0 <small>forever</small></div>
+        <ul class="plan-l"><li>2 deliveries a month</li><li>Files up to 50 MB each</li><li>Watermarked previews, client notes</li></ul><a class="plan-go" href="https://dashboard.haldo.app/signup">Start free →</a>
+      </div>
       <div class="plan hot">
-        <div class="plan-h"><span>right now</span><span class="tag">beta</span></div>
-        <div class="amt">$0 <small>no Haldo fee</small></div>
-        <p>Every delivery is free while Haldo is in beta. Clients pay straight into your own Stripe account.</p>
+        <div class="plan-h"><span>Plus</span><span class="tag">most freelancers</span></div>
+        <div class="amt">$9 <small>/ month</small></div>
+        <ul class="plan-l"><li>10 deliveries a month</li><li>Files up to 100 MB each</li><li>Everything in Free</li></ul><a class="plan-go" href="https://dashboard.haldo.app/signup">Start free, upgrade anytime →</a>
       </div>
       <div class="plan">
-        <div class="plan-h"><span>later</span></div>
-        <div class="amt">Still fair <small>no surprises</small></div>
-        <p>If Haldo ever charges, you'll hear about it well before, and nothing you've already delivered changes.</p>
+        <div class="plan-h"><span>Pro</span></div>
+        <div class="amt">$19 <small>/ month</small></div>
+        <ul class="plan-l"><li>30 deliveries a month</li><li>Files up to 1 GB each</li><li>Everything in Plus</li></ul><a class="plan-go" href="https://dashboard.haldo.app/signup">Start free, upgrade anytime →</a>
       </div>
     </div>
-    <p class="fee-calc" data-r style="--d:.15s">Stripe's own card fee comes out of your Stripe balance, like any card payment.</p>
+    <p class="fee-calc" data-r style="--d:.15s">Haldo never takes a cut: clients pay straight into your own Stripe account (Stripe's card fee applies as usual). Deliveries reset on the 1st of each month; cancel anytime. Need more? <a href="mailto:hello@haldo.app">hello@haldo.app</a></p>
   </section>
 
   <section class="band" id="faq">
@@ -761,24 +768,22 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--mute
       </div>
       <div>
         <details><summary>How do I get paid?</summary><p>You connect your own Stripe account (free to open, in about 46 countries). Clients pay by card straight into it, and Stripe pays out to your bank. Haldo never holds your money.</p></details>
+        <details><summary>Can I cancel my plan?</summary><p>Anytime, from Settings → Manage billing. Your plan stays on until the end of the month you paid for, then you're back on Free. Subscriptions are billed by our payment partner, Creem.</p></details>
         <details><summary>What happens the second they pay?</summary><p>It unlocks by itself: the original files and your notes become downloadable and the watermark comes off. No waiting on you, and you can't pull the files back.</p></details>
         <details><summary>What stops them from using the preview?</summary><p>The preview is watermarked and the real files stay locked: no source code, no original file. They can look all they want; they can't launch it.</p></details>
       </div>
     </div>
   </section>
 
-  <section class="final" id="early" data-r>
+  <section class="final" id="start" data-r>
     <h2>Next time they say "just send the files first", send a link.</h2>
     <div>
-      <form class="wl" id="wl" novalidate>
-        <input id="wl-email" type="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
-        <button class="btn btn-lime" type="submit">Get early access</button>
-      </form>
-      <div class="wl-msg" id="wl-msg" aria-live="polite"></div>
+      <a class="btn btn-lime" href="https://dashboard.haldo.app/signup">Start free: 2 deliveries a month</a>
+      <div class="wl-msg">No card needed. <a href="#demo">Or try the demo first</a>.</div>
     </div>
   </section>
 
-  <footer><span>haldo · <a href="/privacy">privacy</a> · <a href="/terms">terms</a></span><span>get paid, then hand over</span></footer>
+  <footer><span>haldo · <a href="mailto:hello@haldo.app">hello@haldo.app</a> · <a href="/privacy">privacy</a> · <a href="/terms">terms</a></span><span>get paid, then hand over</span></footer>
 </main>
 
 <script>
@@ -789,30 +794,30 @@ $('wm').innerHTML = Array.from({length:140},()=>'<span>PREVIEW · UNPAID</span>'
 const KINDS = {
   website: {
     slug:'brewline-website', title:'Brewline website', price:1500,
-    seals:[['CMS login','sam@brewline.coffee'],['.env','11 variables'],['Edit guide','EDITING.md']],
-    steps:['Payment received','Repo → brewline-co','Notes unlocked','Watermark removed'],
+    seals:[['Site code','brewline-site.zip'],['Setup notes','env vars, hosting'],['Edit guide','EDITING.md']],
+    steps:['Payment received','Site code unlocked','Notes unlocked','Watermark removed'],
     hint:'Click around the site, then hit the lime button.',
-    done:'Paid. Repo transferred, logins open, watermark gone.',
-    log:[['approval','Sam Rivera · Nov 21 16:40'],['payment','$1,500.00 cleared via Stripe'],['github','maya-dev/brewline → brewline-co','transfer started'],['notes','CMS login, env vars, edit guide','unlocked'],['preview','watermark removed'],['vercel','brewline → brewline-co team','coming soon',1],['domain','brewline.coffee → client account','coming soon',1]],
+    done:'Paid. Site code and notes unlocked, watermark gone.',
+    log:[['approval','Sam Rivera · Nov 21 16:40'],['payment','$1,500.00 cleared via Stripe'],['files','brewline-site.zip (the full site code)','unlocked'],['notes','setup notes, edit guide','unlocked'],['preview','watermark removed']],
     strike:'sending the repo'
   },
   design: {
     slug:'brewline-identity', title:'Brewline brand identity', price:1800,
-    seals:[['Figma file','ownership → Brewline'],['Logo pack','SVG · PNG · EPS'],['Brand guide','guidelines.pdf']],
-    steps:['Payment received','Logo pack unlocked','Figma file handed over','Watermark removed'],
+    seals:[['Figma file','brewline-identity.fig'],['Logo pack','SVG · PNG · EPS'],['Brand guide','guidelines.pdf']],
+    steps:['Payment received','Logo pack unlocked','Figma file unlocked','Watermark removed'],
     hint:'That is the watermarked board. Now hit the lime button.',
     done:'Paid. Logo pack, guide and Figma file unlocked.',
-    log:[['approval','Sam Rivera · Nov 21 16:40'],['payment','$1,800.00 cleared via Stripe'],['files','brewline-logo-pack.zip (SVG, PNG, EPS)','unlocked'],['files','brewline-guidelines.pdf','unlocked'],['figma','Brewline Identity → ownership step for Sam','listed'],['preview','watermark removed from 4 boards']],
+    log:[['approval','Sam Rivera · Nov 21 16:40'],['payment','$1,800.00 cleared via Stripe'],['files','brewline-logo-pack.zip (SVG, PNG, EPS)','unlocked'],['files','brewline-guidelines.pdf','unlocked'],['files','brewline-identity.fig','unlocked'],['preview','watermark removed from 4 boards']],
     strike:'sending the Figma file'
   },
   video: {
     slug:'brewline-launch-film', title:'Brewline launch film', price:2400,
-    seals:[['4K master','ProRes · 6.2 GB'],['Project','Premiere + assets'],['Captions','en.srt']],
-    steps:['Payment received','4K master unlocked','Project files unlocked','Watermark removed'],
+    seals:[['Final film','MP4 · 1080p'],['Project','Premiere + assets'],['Captions','en.srt']],
+    steps:['Payment received','Final film unlocked','Project files unlocked','Watermark removed'],
     hint:'Press play, then hit the lime button.',
-    done:'Paid. 4K master and project files unlocked.',
-    log:[['approval','Sam Rivera · Nov 21 16:40 · 2 notes resolved'],['payment','$2,400.00 cleared via Stripe'],['files','brewline-film-4k.mov (ProRes, 6.2 GB)','unlocked'],['files','premiere-project.zip + assets','unlocked'],['files','captions-en.srt','unlocked'],['preview','watermark removed']],
-    strike:'sending the 4K master'
+    done:'Paid. Final film and project files unlocked.',
+    log:[['approval','Sam Rivera · Nov 21 16:40 · 2 notes resolved'],['payment','$2,400.00 cleared via Stripe'],['files','brewline-film.mp4 (1080p)','unlocked'],['files','premiere-project.zip + assets','unlocked'],['files','captions-en.srt','unlocked'],['preview','watermark removed']],
+    strike:'sending the final film'
   }
 };
 const money = n => '$' + n.toLocaleString('en-US');
@@ -959,20 +964,5 @@ function setStrike(t){ strikeLocked = true; strike.textContent = t; }
   document.querySelectorAll('[data-r]').forEach(el => io.observe(el));
 })();
 
-/* ---------- early access (posts to the Haldo server when this page is served by it) ---------- */
-$('wl').addEventListener('submit', async e => {
-  e.preventDefault();
-  const email = $('wl-email'), msg = $('wl-msg');
-  msg.className = 'wl-msg';
-  if (!email.checkValidity() || !email.value.trim()) { msg.classList.add('bad'); msg.textContent = 'Enter a valid email address, like you@studio.com.'; email.focus(); return; }
-  msg.textContent = 'Adding you…';
-  try {
-    const r = await fetch('/waitlist', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({email: email.value.trim(), source: 'landing'})});
-    if (!r.ok) throw new Error(r.status);
-    msg.classList.add('ok'); msg.textContent = "You're on the list. We'll email you when your account is ready.";
-    email.value = '';
-  } catch {
-    msg.classList.add('bad'); msg.textContent = 'Signups only work on the live Haldo site. This page is a preview.';
-  }
-});
+
 </script>
