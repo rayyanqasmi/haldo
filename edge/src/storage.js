@@ -158,5 +158,5 @@ export function makeStorage(env) {
     await remove(lists.flat());
   }
 
-  return { enabled: Boolean(BASE && KEY), keyOf, uploadUrl, downloadUrl, inspect, remove, removeDelivery };
+  return { enabled: Boolean(BASE && KEY), kind: 'supabase', maxBytes: MAX_BYTES, keyOf, uploadUrl, downloadUrl, inspect, remove, removeDelivery };
 }

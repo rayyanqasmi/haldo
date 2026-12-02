@@ -16,7 +16,7 @@ Nothing that Haldo can't enforce counts as part of a delivery: no "I'll transfer
 - **haldo.app**: the website, a static site on Cloudflare Pages. `npm run site` builds `out/` from `landing.html` and deploys it. Early-access signups are saved by `functions/waitlist.js` in a KV store.
 - **dashboard.haldo.app + pay.haldo.app**: the app, one Cloudflare Worker in `edge/`.
   - D1 database (`edge/schema.sql`): deliveries, accounts, sessions, one-time email links, rate limits.
-  - Files in a private Supabase Storage bucket. The browser uploads straight to it with one-time URLs; downloads go through a permission check and a 2-minute signed link.
+  - Files in a private Backblaze B2 bucket (10 GB free, no card; files up to 2 GB each), through B2's S3 API with signed URLs (`edge/src/s3.js`). Deliveries made before B2 keep their files in the old Supabase bucket (50 MB per file); each delivery remembers which one it uses. The browser uploads straight to storage with one-time URLs; downloads go through a permission check and a 2-minute signed link.
   - Emails (confirm email, reset password) through Resend, from `hello@haldo.app`.
   - Pages and helpers shared in `lib/` (views, dashboard, roles, validation).
 - Deploy the app with `npm run deploy`; run it locally with `npm run dev`.
@@ -27,7 +27,8 @@ Plain settings are in `edge/wrangler.toml`. Secrets are set with `npx wrangler s
 
 | Secret | What it does |
 |---|---|
-| `SUPABASE_SERVICE_KEY` | Access to the file storage bucket. |
+| `B2_KEY_ID`, `B2_APP_KEY` | Backblaze B2 application key for the files bucket (settings `B2_ENDPOINT`, `B2_BUCKET` in `wrangler.toml`). After setting them, press **Set up uploads** in Settings (admin) once so browsers may upload to the bucket. |
+| `SUPABASE_SERVICE_KEY` | The old file bucket, still used by deliveries made before B2. |
 | `RESEND_API_KEY` | Sends the confirmation and password-reset emails. Without it, sign-ups aren't asked to confirm their email. |
 | `NOTES_KEY` | Encrypts sealed notes (32 random bytes, base64). |
 | `ADMIN_EMAIL` | The Haldo owner's account: sees the early-access list and server status. |
@@ -52,7 +53,7 @@ Each freelancer connects **their own Stripe** in Settings by pasting a restricte
 
 ## Known limits
 
-- **Files are limited to 50 MB each** (Supabase free plan). Big masters need a bigger storage plan.
+- **Storage is 10 GB in total** on B2's free tier, and free downloads are up to 3× what's stored each month. Without a card on the B2 account, uploads and downloads stop when a cap is hit, rather than costing money.
 - **Video previews are watermarked in the freelancer's browser** (Chrome or Edge on a computer; real time, so a 2-minute video takes about 2 minutes). The server checks image previews match their file's shape, but can't yet check videos frame by frame.
 - **Website previews use a watermark overlay**, a deterrent rather than DRM. The client doesn't get the code until they pay.
 - **Freelancers need a Stripe account**, which Stripe offers in about 46 countries (not Pakistan, for example). Other payment providers can be added the same way later.

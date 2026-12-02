@@ -20,6 +20,7 @@ import { proxy } from './proxy.js';
 import { sendVerify, sendReset } from './email.js';
 import { googleEnabled, googleStart, googleFinish } from './google.js';
 import * as own from './ownstripe.js';
+import { makeS3Storage, setupB2Cors } from './s3.js';
 
 const { readiness, isMedia } = roles;
 const { validateDelivery } = validate;
@@ -27,6 +28,7 @@ const { SESSION_COOKIE, SESSION_DAYS, checkSignup, normEmail } = authLib;
 const PREVIEW_COOKIE = 'haldo_preview';
 
 // ---------- small helpers ----------
+const fmtBytes = (b) => (b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 const html = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
 const redirect = (to, headers = {}) => new Response(null, { status: 303, headers: { location: to, ...headers } });
@@ -86,6 +88,9 @@ async function route(req, env, ctx) {
   const p = url.pathname;
   const db = withNotes(makeDb(env.DB), env);
   const files = makeStorage(env);
+  const b2 = makeS3Storage(env);
+  // New deliveries keep their files on B2 (when set up); older ones stay on Supabase.
+  const storeOf = (h) => (h?.store === 'b2' ? b2 : files);
   const BASE_URL = env.BASE_URL.replace(/\/$/, '');
   const DASH_URL = env.DASHBOARD_URL.replace(/\/$/, '');
   const GET = req.method === 'GET' || req.method === 'HEAD';
@@ -97,7 +102,7 @@ async function route(req, env, ctx) {
   if (p === '/static/dash.css') return new Response(DASH_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
   if (p === '/static/upload.js') return new Response(UPLOAD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
-  if (url.hostname.startsWith('dashboard.') && !p.startsWith('/h/')) return dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL });
+  if (url.hostname.startsWith('dashboard.') && !p.startsWith('/h/')) return dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL, DASH_URL });
 
   if (p === '/' || p === '/favicon.ico') {
     if (cookies(req)[PREVIEW_COOKIE] && (p === '/favicon.ico' || req.headers.get('sec-fetch-dest') === 'iframe')) return previewFallback(req, db, url);
@@ -181,9 +186,10 @@ async function route(req, env, ctx) {
     const f = fin || old;
     if (!f) return html(404, views.message('Not found', 'No such preview.'));
     const [slot, wmSlot] = fin ? ['final', 'final-wm'] : ['preview', 'preview-wm'];
-    const key = h.status === 'awaiting_payment' ? (f.wm?.status === 'ready' ? files.keyOf(h.id, wmSlot, f.wm.file) : null) : files.keyOf(h.id, slot, name);
+    const st = storeOf(h);
+    const key = h.status === 'awaiting_payment' ? (f.wm?.status === 'ready' ? st.keyOf(h.id, wmSlot, f.wm.file) : null) : st.keyOf(h.id, slot, name);
     if (!key) return new Response('The watermarked preview is not ready yet.', { status: 409, headers: { 'cache-control': 'no-store' } });
-    const link = await files.downloadUrl(key);
+    const link = await st.downloadUrl(key);
     return link ? new Response(null, { status: 302, headers: { location: link, 'cache-control': 'no-store' } }) : html(404, views.message('Not found', 'File not found.'));
   }
   if ((m = p.match(/^\/h\/([\w-]+)\/files\/(.+)$/)) && GET) {
@@ -191,7 +197,7 @@ async function route(req, env, ctx) {
     const name = decodeURIComponent(m[2]);
     if (!h || !(h.finals || []).some((x) => x.name === name)) return html(404, views.message('Not found', 'No such file.'));
     if (h.status === 'awaiting_payment') return html(402, views.message('Locked until payment', 'This file unlocks as soon as the payment clears.'));
-    const link = await files.downloadUrl(files.keyOf(h.id, 'final', name), name);
+    const link = await storeOf(h).downloadUrl(storeOf(h).keyOf(h.id, 'final', name), name);
     return link ? new Response(null, { status: 302, headers: { location: link, 'cache-control': 'no-store' } }) : html(404, views.message('Not found', 'File not found.'));
   }
 
@@ -263,7 +269,7 @@ async function previewFallback(req, db, url) {
 }
 
 // ---------- dashboard.haldo.app ----------
-async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) {
+async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL, DASH_URL }) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const GET = req.method === 'GET' || req.method === 'HEAD';
   const POST = req.method === 'POST';
@@ -435,6 +441,8 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
         baseHost: new URL(env.MARKETING_URL || BASE_URL).host,
         dashUrl: DASH_URL,
         stripe: !key ? 'demo' : key.startsWith('sk_live_') || key.startsWith('rk_live_') ? 'live' : 'test',
+        storage: b2.enabled ? `Backblaze B2 · files up to ${fmtBytes(b2.maxBytes)}` : `Supabase · files up to ${fmtBytes(files.maxBytes)}`,
+        b2: b2.enabled,
         webhook: Boolean(env.STRIPE_WEBHOOK_SECRET),
         github: Boolean(env.GITHUB_TOKEN),
         ffmpeg: true, // previews are watermarked in the browser before upload
@@ -453,7 +461,19 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   }
   if (GET && p === '/settings') {
     if (user.stripe?.account && !user.stripe.ready) await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
-    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts') }));
+    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts'), storage: url.searchParams.get('storage') || '' }));
+  }
+
+  // ---- admin: let Haldo's pages upload to the B2 bucket (one-time) ----
+  if (POST && p === '/admin/storage-setup') {
+    const u = await db.user(user.id);
+    if (!ADMIN_EMAIL || u.email !== ADMIN_EMAIL) return html(404, dash.notFound(await ctxFor()));
+    try {
+      await setupB2Cors(env, [DASH_URL, BASE_URL]);
+      return redirect('/settings?storage=ok#server');
+    } catch (e) {
+      return redirect('/settings?storage=' + encodeURIComponent(e.message) + '#server');
+    }
   }
 
   // ---- connect your own Stripe (when Haldo has no platform account) ----
@@ -533,6 +553,7 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     if (Object.keys(errors).length) return html(422, dash.newDelivery(c, { values: { ...f, ...v, }, errors }));
     const h = await db.create({
       ownerId: user.id,
+      store: b2.enabled ? 'b2' : 'supabase',
       project: v.project,
       clientName: v.clientName,
       role: v.role,
@@ -550,14 +571,14 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
   }
   if (GET && (m = p.match(/^\/deliveries\/([a-f0-9]+)$/))) {
     const h = await settleFor(env, db, await mine(m[1]), await db.user(user.id));
-    return h ? html(200, dash.detail(await ctxFor(), h)) : html(404, dash.notFound(await ctxFor()));
+    return h ? html(200, dash.detail({ ...(await ctxFor()), fileLimit: fmtBytes(storeOf(h).maxBytes) }, h)) : html(404, dash.notFound(await ctxFor()));
   }
   if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/delete$/))) {
     const h = await mine(m[1]);
     if (!h) return html(404, dash.notFound(await ctxFor()));
     if (h.status !== 'awaiting_payment') return redirect(`/deliveries/${h.id}`); // the client keeps what they paid for
     await db.remove(m[1]);
-    ctx.waitUntil(files.removeDelivery(m[1]).catch((e) => console.error(e.message)));
+    ctx.waitUntil(storeOf(h).removeDelivery(m[1]).catch((e) => console.error(e.message)));
     return redirect('/deliveries');
   }
 
@@ -577,19 +598,19 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const h = await mine(m[1]);
     if (!h) return json(404, { ok: false, error: 'No such delivery' });
     if (h.status !== 'awaiting_payment') return json(409, { ok: false, error: 'Your client has paid, so the files are locked.' });
-    if (!files.enabled) return json(500, { ok: false, error: 'File storage is not set up on the server.' });
+    const st = storeOf(h);
+    if (!st.enabled) return json(500, { ok: false, error: 'File storage is not set up on the server.' });
     const b = await req.json().catch(() => ({}));
     const slot = b.slot;
     const name = safeName(b.name);
     if (!['final', 'final-wm'].includes(slot)) return json(400, { ok: false, error: 'Unknown upload slot' });
     if (!(b.size > 0)) return json(400, { ok: false, error: 'This file is empty.' });
-    if (b.size > MAX_BYTES)
-      return json(400, { ok: false, error: `${name} is over 50 MB. For big files (like 4K masters), put them in Google Drive or Dropbox and add that link as the source files link: it unlocks after payment.` });
+    if (b.size > st.maxBytes) return json(400, { ok: false, error: `${name} is over ${fmtBytes(st.maxBytes)}, the biggest file Haldo takes right now.` });
     if (slot === 'final-wm' && !/\.(jpg|webm|mp4)$/.test(name)) return json(400, { ok: false, error: 'Bad watermark file' });
     // Images and videos get a watermarked copy made from this exact file, which is what the client sees.
     const wm = slot === 'final' && PREVIEWABLE.has(typeOf(name)) ? kindOf(name) : null;
     try {
-      return json(200, { ok: true, name, url: await files.uploadUrl(files.keyOf(h.id, slot, name)), watermark: wm });
+      return json(200, { ok: true, name, url: await st.uploadUrl(st.keyOf(h.id, slot, name)), watermark: wm });
     } catch (e) {
       return json(500, { ok: false, error: e.message });
     }
@@ -603,11 +624,12 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const name = safeName(b.name);
     const type = typeOf(name);
     const media = PREVIEWABLE.has(type);
-    const key = files.keyOf(h.id, 'final', name);
-    const got = await files.inspect(key, media ? 65536 : 32);
+    const st = storeOf(h);
+    const key = st.keyOf(h.id, 'final', name);
+    const got = await st.inspect(key, media ? 65536 : 32);
     if (!got) return json(400, { ok: false, error: `${name} didn't finish uploading. Try again.` });
     const bad = async (msg, extra = []) => {
-      await files.remove([key, ...extra]);
+      await st.remove([key, ...extra]);
       return json(400, { ok: false, error: msg });
     };
     let wm = null;
@@ -615,8 +637,8 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
       if (!looksLike(got.bytes, type))
         return bad(`${name} isn't a real ${kindOf(name) === 'video' ? 'video' : 'image'} file, even though it's named like one. Export it again and re-upload.`);
       const wmName = safeName(b.wmFile);
-      const wmKey = files.keyOf(h.id, 'final-wm', wmName);
-      const w = wmName && wmName.startsWith(name + '.') && (await files.inspect(wmKey, 65536));
+      const wmKey = st.keyOf(h.id, 'final-wm', wmName);
+      const w = wmName && wmName.startsWith(name + '.') && (await st.inspect(wmKey, 65536));
       if (!w || !w.size) return bad(`The watermarked copy of ${name} didn't upload. Try again.`);
       // The copy must have the same shape as the original, so it can't be a different picture.
       if (kindOf(name) === 'image') {
@@ -639,10 +661,11 @@ async function dashboard(req, env, ctx, { url, db, files, BASE_URL, DASH_URL }) 
     const f = await form(req);
     const slot = f.slot === 'preview' ? 'preview' : 'final';
     const name = safeName(f.name);
-    const keys = [files.keyOf(h.id, slot, name)];
+    const st = storeOf(h);
+    const keys = [st.keyOf(h.id, slot, name)];
     const entry = (slot === 'preview' ? h.previews : h.finals || []).find((y) => y.name === name);
-    if (entry?.wm?.file) keys.push(files.keyOf(h.id, slot + '-wm', entry.wm.file));
-    ctx.waitUntil(files.remove(keys).catch((e) => console.error(e.message)));
+    if (entry?.wm?.file) keys.push(st.keyOf(h.id, slot + '-wm', entry.wm.file));
+    ctx.waitUntil(st.remove(keys).catch((e) => console.error(e.message)));
     await db.update(h.id, (x) => {
       const key = slot === 'preview' ? 'previews' : 'finals';
       x[key] = (x[key] || []).filter((y) => y.name !== name);
