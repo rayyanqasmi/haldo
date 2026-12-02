@@ -75,12 +75,11 @@ fs.writeFileSync(path.join(OUT, 'privacy.html'), legalPage('Privacy policy', `
 <li><b>Clients:</b> the name a client types when approving work, the time, their IP address, and any feedback notes they leave.</li>
 <li><b>Early-access list:</b> the email address you enter on haldo.app.</li>
 <li><b>Client payments:</b> handled by the freelancer's own Stripe account. We never see or store card numbers; we keep the payment reference and amount.</li>
-<li><b>Plan subscriptions:</b> billed by Creem, our merchant of record. Creem collects your payment details and billing address; we only receive your subscription status, plan and a customer reference.</li>
 </ul>
 <h2>Why we use it</h2>
 <p>Only to run Haldo: to log you in, show your client the work, unlock files after payment, send account emails (confirming your email address, resetting your password) and keep the service secure, for example by limiting repeated login attempts. We don't sell your data and don't use it for advertising.</p>
 <h2>Who processes it for us</h2>
-<ul><li>Cloudflare (hosting and database)</li><li>Supabase (file storage)</li><li>Resend (account emails)</li><li>Stripe (clients' payments to freelancers)</li><li>Creem (plan subscriptions, taxes and invoices)</li><li>Google (only if you choose "Continue with Google")</li></ul>
+<ul><li>Cloudflare (hosting and database)</li><li>Supabase (file storage)</li><li>Resend (account emails)</li><li>Stripe (clients' payments to freelancers)</li><li>Google (only if you choose "Continue with Google")</li></ul>
 <h2>Cookies</h2>
 <p>We use one cookie to keep you logged in, and a short-lived one during Google sign-in. No tracking or advertising cookies.</p>
 <h2>How long we keep it</h2>
@@ -93,13 +92,12 @@ fs.writeFileSync(path.join(OUT, 'terms.html'), legalPage('Terms of service', `
 <p>Haldo lets freelancers share watermarked previews of their work and release the original files to a client once the client pays. Haldo is a tool between a freelancer and their client; it isn't a party to the agreement between them.</p>
 <h2>Your account</h2>
 <p>Keep your login details safe. You're responsible for what happens in your account and for the files you upload: only upload work you have the right to deliver, and nothing illegal or harmful.</p>
-<h2>Plans and billing</h2>
-<p>Haldo has a Free plan (2 deliveries a month, files up to 50 MB each), Plus ($9 a month: 10 deliveries, files up to 100 MB each) and Pro ($19 a month: 30 deliveries, files up to 1 GB each). Deliveries are counted when you create them and reset on the 1st of each month. Prices are in US dollars; sales tax or VAT may be added at checkout depending on where you live.</p>
-<p>Paid plans are sold and billed by Creem, our merchant of record, and renew every month until you cancel. You can cancel anytime from Settings → Manage billing; your plan stays on until the end of the month you've paid for and then returns to Free. Payments are non-refundable: cancelling stops future charges but doesn't refund the current month, except where the law requires a refund. Use the Free plan to try Haldo before you pay. If you were charged by mistake, email <a href="mailto:hello@haldo.app">hello@haldo.app</a>.</p>
+<h2>Price</h2>
+<p>Haldo is free to use. We don't charge freelancers or clients and take no cut of payments. If we ever introduce paid features, we'll tell you in advance and update these terms first.</p>
 <h2>Client payments</h2>
 <p>Freelancers connect their own Stripe account. Clients pay through Stripe Checkout directly into that account; Haldo never receives or holds that money, takes no cut of it, and only checks with Stripe that a payment was made before unlocking the files. Refunds and disputes about the work are between the client and the freelancer, through Stripe.</p>
 <h2>Files</h2>
-<p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. File size limits depend on your plan.</p>
+<p>Once a client has paid, the delivered files are locked so the client keeps what they paid for. There is a size limit per file, shown when you upload.</p>
 <h2>Not allowed</h2>
 <p>Don't use Haldo for anything illegal, for work you don't have the rights to, for malware, or to mislead or defraud anyone. We may suspend accounts that do.</p>
 <h2>Availability</h2>

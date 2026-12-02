@@ -43,23 +43,6 @@ Each freelancer connects **their own Stripe** in Settings by pasting a restricte
 - Test keys (`rk_test_` / `sk_test_`) work for trying it out: clients pay with Stripe's test card, and both sides see clear "test mode" notes.
 - Without a connected Stripe, clients can review but can't pay, and the freelancer can simulate a payment.
 
-## Haldo plans (what freelancers pay Haldo)
-
-| Plan | Price | Deliveries a month | File size |
-|---|---|---|---|
-| Free | $0 | 2 | 50 MB |
-| Plus | $9/month | 10 | 100 MB |
-| Pro | $19/month | 30 | 1 GB |
-
-Billed through Creem (merchant of record: it runs the checkout, handles sales tax and VAT, and pays out to Haldo). Plans switch on only when all of these are set; until then everyone is on the free beta.
-
-- Secrets: `CREEM_API_KEY` (`creem_test_...` uses Creem's sandbox), `CREEM_WEBHOOK_SECRET`
-- Settings (`wrangler.toml`): `CREEM_PRODUCT_PLUS`, `CREEM_PRODUCT_PRO` (product ids)
-- Webhook URL: `https://pay.haldo.app/webhooks/creem` (subscription events)
-- `STORAGE_MAX_MB`: the biggest file the storage accepts. Supabase's free plan stops at 50 MB, so Plus/Pro file sizes above that need a bigger storage plan first.
-
-Deliveries are counted when created (deleting one doesn't give the slot back) and reset on the 1st of each month. A cancelled plan keeps working until the paid month ends.
-
 ## Security
 
 - Passwords: PBKDF2-SHA256 (100k iterations). Session and email-link tokens are stored only as hashes.
