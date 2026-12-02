@@ -29,7 +29,8 @@ const PREVIEW_COOKIE = 'haldo_preview';
 
 // ---------- small helpers ----------
 const fmtBytes = (b) => (b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
-const html = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+// Pages are personal (dashboard, client links): never let a browser show a stale cached copy.
+const html = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
 const redirect = (to, headers = {}) => new Response(null, { status: 303, headers: { location: to, ...headers } });
 const cookies = (req) =>
