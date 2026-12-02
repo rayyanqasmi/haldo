@@ -29,6 +29,9 @@ SUPABASE_URL = "https://deogpiomtgydybquavfs.supabase.co"
 SUPABASE_BUCKET = "haldo"
 STRIPE_PLATFORM_COUNTRY = "US"
 UNPAID_LIMIT = "5"
+# Files for new deliveries: Backblaze B2 (EU Central). Keys are secrets: B2_KEY_ID, B2_APP_KEY.
+B2_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"
+B2_BUCKET = "haldo-app-files"
 # "Continue with Google" (the secret is GOOGLE_CLIENT_SECRET, set with wrangler secret put)
 GOOGLE_CLIENT_ID = "252848168986-0d5eh0ssh6q7f5f49ckk5u0261ldtlma.apps.googleusercontent.com"
 
