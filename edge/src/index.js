@@ -465,6 +465,23 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
   }
 
   // ---- admin: let Haldo's pages upload to the B2 bucket (one-time) ----
+  // Admin: try a tiny upload + download from the server and report what storage answers (no secrets shown).
+  if (GET && p === '/admin/storage-check') {
+    const u = await db.user(user.id);
+    if (!ADMIN_EMAIL || u.email !== ADMIN_EMAIL) return html(404, dash.notFound(await ctxFor()));
+    const key = `_check/${Date.now()}.txt`;
+    const out = {};
+    try {
+      const put = await fetch(await b2.uploadUrl(key), { method: 'PUT', headers: { 'content-type': 'text/plain' }, body: 'ok' });
+      out.put = `${put.status} ${(await put.text()).slice(0, 400)}`;
+      const got = await b2.inspect(key, 8);
+      out.inspect = got ? `size ${got.size}` : 'not found';
+      await b2.remove([key]);
+    } catch (e) {
+      out.error = e.message;
+    }
+    return json(200, out);
+  }
   if (POST && p === '/admin/storage-setup') {
     const u = await db.user(user.id);
     if (!ADMIN_EMAIL || u.email !== ADMIN_EMAIL) return html(404, dash.notFound(await ctxFor()));
@@ -626,7 +643,12 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
     const media = PREVIEWABLE.has(type);
     const st = storeOf(h);
     const key = st.keyOf(h.id, 'final', name);
-    const got = await st.inspect(key, media ? 65536 : 32);
+    // Storage can take a few seconds to show a big file that just finished uploading, so look again before giving up.
+    let got = null;
+    for (let i = 0; i < 8 && !got; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1500));
+      got = await st.inspect(key, media ? 65536 : 32);
+    }
     if (!got) return json(400, { ok: false, error: `${name} didn't finish uploading. Try again.` });
     const bad = async (msg, extra = []) => {
       await st.remove([key, ...extra]);
