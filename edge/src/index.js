@@ -17,7 +17,7 @@ import { sealNotes, openNotes } from './crypto.js';
 import { stripe, feeFor, payoutState, syncAccount, unpaidLimit, platformCountry, countryOptions, COUNTRIES } from './money.js';
 import { markPaidAndHandOver, log } from './handover.js';
 import { proxy } from './proxy.js';
-import { sendVerify, sendReset } from './email.js';
+import { sendVerify, sendReset, sendClaim } from './email.js';
 import { googleEnabled, googleStart, googleFinish } from './google.js';
 import * as own from './ownstripe.js';
 import { makeS3Storage, setupB2Cors } from './s3.js';
@@ -83,6 +83,23 @@ async function settleFor(env, db, h, owner) {
   return h;
 }
 
+// Total size of the files Haldo has recorded, per storage (watermarked preview copies come on top, usually small).
+async function storageUsed(env) {
+  const rows = (await env.DB.prepare('SELECT data FROM handoffs').all()).results || [];
+  const out = { b2: 0, supabase: 0, deliveries: rows.length };
+  for (const r of rows) {
+    let h;
+    try {
+      h = JSON.parse(r.data);
+    } catch {
+      continue;
+    }
+    const size = [...(h.finals || []), ...(h.previews || [])].reduce((a, f) => a + (Number(f.size) || 0), 0);
+    out[h.store === 'b2' ? 'b2' : 'supabase'] += size;
+  }
+  return out;
+}
+
 async function route(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname;
@@ -116,7 +133,7 @@ async function route(req, env, ctx) {
     const owner = h.ownerId ? await db.user(h.ownerId) : null;
     h = await settleFor(env, db, h, owner);
     const state = payoutState(env, owner);
-    return html(200, views.clientPage(h, { demoPayment: !['ready', 'test'].includes(state), testPayment: state === 'test', error: url.searchParams.get('error') }));
+    return html(200, views.clientPage(h, { demoPayment: !['ready', 'test'].includes(state), testPayment: state === 'test', manual: owner?.payMethods || null, freelancer: owner?.name || '', error: url.searchParams.get('error') }));
   }
 
   if ((m = p.match(/^\/h\/([\w-]+)\/pay$/)) && POST) {
@@ -155,6 +172,33 @@ async function route(req, env, ctx) {
     } catch (e) {
       return back('Payment could not start: ' + e.message);
     }
+  }
+
+  if ((m = p.match(/^\/h\/([\w-]+)\/claim$/)) && POST) {
+    const h = await db.byToken(m[1]);
+    if (!h) return html(404, views.message('Link not found', 'This link is invalid.'));
+    const back = (msg) => redirect(`/h/${h.token}?error=${encodeURIComponent(msg)}#pay`);
+    if (h.status !== 'awaiting_payment') return redirect(`/h/${h.token}`);
+    if (!readiness(h).ok) return back("Your freelancer hasn't finished preparing this delivery yet.");
+    const owner = h.ownerId ? await db.user(h.ownerId) : null;
+    if (!owner?.payMethods?.text) return back("Your freelancer hasn't added a way to pay yet. Let them know.");
+    if (!(await db.allow('cl:' + clientIp(req), 10, 60 * 60e3))) return back('Too many tries. Wait a bit and try again.');
+    const f = await form(req);
+    if (f.approve !== 'yes' || !/\p{L}.*\p{L}/u.test(f.name || '')) return back('Enter your real name and tick the approval box.');
+    const name = f.name.trim().slice(0, 120);
+    const ref = String(f.ref || '').trim().slice(0, 160);
+    await db.update(h.id, (x) => {
+      x.approval = { name, at: new Date().toISOString(), ip: clientIp(req) };
+      x.claim = { name, ref, at: new Date().toISOString() };
+      delete x.claimRejected;
+      log(x, 'ok', `Work approved by ${name}.`);
+      log(x, 'info', `${name} says they've paid${ref ? ` (reference: ${ref})` : ''}. Waiting for your freelancer to confirm.`);
+    });
+    const DASH = env.DASHBOARD_URL.replace(/\/$/, '');
+    ctx.waitUntil(
+      sendClaim(env, owner.email, { client: name, project: h.project, amount: views.money(h.amount, h.currency), ref, link: `${DASH}/deliveries/${h.id}#payment` }).catch((e) => console.error('Claim email failed:', e.message))
+    );
+    return redirect(`/h/${h.token}#pay`);
   }
 
   if ((m = p.match(/^\/h\/([\w-]+)\/paid$/)) && GET) {
@@ -431,7 +475,7 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
       isAdmin,
       all,
       waitlist,
-      payout: payoutState(env, u),
+      payout: payoutState(env, u) === 'demo' && u.payMethods?.text ? 'manual' : payoutState(env, u),
       own: !env.STRIPE_SECRET_KEY,
       countries: countryOptions(),
       unpaid: { count: all.filter((h) => h.status === 'awaiting_payment').length, limit: unpaidLimit(env) },
@@ -442,6 +486,7 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
         dashUrl: DASH_URL,
         stripe: !key ? 'demo' : key.startsWith('sk_live_') || key.startsWith('rk_live_') ? 'live' : 'test',
         storage: b2.enabled ? `Backblaze B2 · files up to ${fmtBytes(b2.maxBytes)}` : `Supabase · files up to ${fmtBytes(files.maxBytes)}`,
+        used: isAdmin ? await storageUsed(env) : null,
         b2: b2.enabled,
         webhook: Boolean(env.STRIPE_WEBHOOK_SECRET),
         github: Boolean(env.GITHUB_TOKEN),
@@ -461,7 +506,7 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
   }
   if (GET && p === '/settings') {
     if (user.stripe?.account && !user.stripe.ready) await syncAccount(db, user.id).catch((e) => console.error('Stripe account check failed:', e.message));
-    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts'), storage: url.searchParams.get('storage') || '' }));
+    return html(200, dash.settings(await ctxFor(), { error: url.searchParams.get('payout_error') || '', done: url.searchParams.has('payouts'), saved: url.searchParams.has('saved'), storage: url.searchParams.get('storage') || '' }));
   }
 
   // ---- admin: let Haldo's pages upload to the B2 bucket (one-time) ----
@@ -491,6 +536,20 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
     } catch (e) {
       return redirect('/settings?storage=' + encodeURIComponent(e.message) + '#server');
     }
+  }
+
+  // ---- how clients can pay this freelancer outside the app (bank, wallets, PayPal, any link) ----
+  if (POST && p === '/payments/manual') {
+    const f = await form(req);
+    const text = String(f.text || '').replace(/\r/g, '').trim().slice(0, 1000);
+    const link = String(f.link || '').trim();
+    if (link && !/^https:\/\/[^\s<>"]{3,300}$/.test(link))
+      return redirect('/settings?payout_error=' + encodeURIComponent('The payment link must start with https:// (like https://paypal.me/yourname).') + '#manual');
+    await db.updateUser(user.id, (x) => {
+      if (!text) delete x.payMethods;
+      else x.payMethods = { text, link, at: new Date().toISOString() };
+    });
+    return redirect('/settings?saved=1#manual');
   }
 
   // ---- connect your own Stripe (when Haldo has no platform account) ----
@@ -599,15 +658,25 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
     return redirect('/deliveries');
   }
 
-  // Test mode only: shows the freelancer exactly what their client would get after paying.
-  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/simulate-payment$/))) {
+  // The freelancer got the money (any way): unlock the files for the client.
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/mark-paid$/))) {
     const h = await mine(m[1]);
     if (!h) return html(404, dash.notFound(await ctxFor()));
-    if (payoutState(env, await db.user(user.id)) === 'demo' && h.status === 'awaiting_payment' && readiness(h).ok) {
-      await db.update(h.id, (x) => log(x, 'info', 'Payment simulated by the freelancer (test mode, no money moved).'));
-      await markPaidAndHandOver(env, db, h.id, { method: 'demo', ref: 'simulated' });
-    }
+    if (h.status === 'awaiting_payment' && readiness(h).ok)
+      await markPaidAndHandOver(env, db, h.id, { method: 'manual', ref: h.claim?.ref || '' });
     return redirect(`/deliveries/${h.id}`);
+  }
+  // The client said they paid, but the money isn't there.
+  if (POST && (m = p.match(/^\/deliveries\/([a-f0-9]+)\/claim\/reject$/))) {
+    const h = await mine(m[1]);
+    if (!h) return html(404, dash.notFound(await ctxFor()));
+    if (h.status === 'awaiting_payment' && h.claim)
+      await db.update(h.id, (x) => {
+        delete x.claim;
+        x.claimRejected = new Date().toISOString();
+        log(x, 'warn', "Your freelancer hasn't received the payment yet. Check you sent it to the right account, then tap \"I've paid\" again.");
+      });
+    return redirect(`/deliveries/${h.id}#payment`);
   }
 
   // Uploads, step 1: a one-time URL the browser uploads the file to directly.

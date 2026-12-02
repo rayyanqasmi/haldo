@@ -27,7 +27,7 @@ export async function markPaidAndHandOver(env, db, id, payment) {
     if (x.status !== 'awaiting_payment') return;
     x.status = 'paid';
     x.payment = { ...payment, at: new Date().toISOString() };
-    log(x, 'ok', `Payment received (${payment.method}).`);
+    log(x, 'ok', payment.method === 'manual' ? 'Payment confirmed by your freelancer.' : `Payment received (${payment.method}).`);
     first = true;
   });
   if (!h || !first) return h;

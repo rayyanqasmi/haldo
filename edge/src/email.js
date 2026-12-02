@@ -42,3 +42,18 @@ export const sendReset = (env, to, link) =>
     html: layout('Reset your password', 'Someone (hopefully you) asked to reset the password for your Haldo account.', 'Set a new password', link, "If it wasn't you, ignore this email: your password stays the same. The link stops working after 1 hour."),
     text: `Reset your Haldo password:\n${link}\n\nIf it wasn't you, ignore this email: your password stays the same. The link stops working after 1 hour.`,
   });
+
+// A client says they've paid by bank transfer, wallet, PayPal etc. The freelancer checks and confirms.
+export const sendClaim = (env, to, { client, project, amount, ref, link }) =>
+  send(env, {
+    to,
+    subject: `${client} says they paid ${amount} for ${project}`,
+    html: layout(
+      `${client} says they paid`,
+      `<b style="color:#f2f1ec">${esc(client)}</b> approved <b style="color:#f2f1ec">${esc(project)}</b> and says they sent you <b style="color:#f2f1ec">${esc(amount)}</b>.${ref ? `<br>Their reference: <b style="color:#f2f1ec">${esc(ref)}</b>` : ''}<br><br>Check that the money is in your account, then confirm it on Haldo. Their files unlock the moment you do.`,
+      'Check and confirm',
+      link,
+      "Haldo doesn't see payments made outside the app, so only confirm once the money has actually arrived."
+    ),
+    text: `${client} approved ${project} and says they sent you ${amount}.${ref ? `\nReference: ${ref}` : ''}\n\nCheck your account, then confirm on Haldo (their files unlock when you do):\n${link}`,
+  });

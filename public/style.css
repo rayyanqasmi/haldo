@@ -258,3 +258,6 @@ input, textarea, select, [contenteditable] { caret-color: var(--lime); }
 .dl-name > span:nth-child(2) { word-break: break-word; }
 .dl-name .ftype { justify-self: start; }
 .dl-list .btn-sm { flex: none; gap: 6px; }
+
+.payto { border: 1px solid var(--line, #25252c); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.payto .notes { margin: 8px 0; white-space: pre-wrap; }
