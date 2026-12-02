@@ -100,6 +100,57 @@ async function storageUsed(env) {
   return out;
 }
 
+// Owner-only overview: every account and delivery, newest first (no passwords, no payment details).
+async function adminData(env) {
+  const users = ((await env.DB.prepare('SELECT data FROM users').all()).results || []).map((r) => JSON.parse(r.data));
+  const hs = ((await env.DB.prepare('SELECT data FROM handoffs').all()).results || []).map((r) => JSON.parse(r.data));
+  const byOwner = {};
+  for (const h of hs) (byOwner[h.ownerId] ||= []).push(h);
+  const day = 864e5, now = Date.now();
+  const since = (t, n) => t && now - Date.parse(t) < n * day;
+  const people = users
+    .map((u) => {
+      const mine = byOwner[u.id] || [];
+      return {
+        name: u.name || '',
+        email: u.email,
+        createdAt: u.createdAt,
+        verified: Boolean(u.verified),
+        google: Boolean(u.google || !u.passwordHash),
+        deliveries: mine.length,
+        paid: mine.filter((h) => h.payment).length,
+        payments: u.payMethods?.text ? 'Own accounts' : u.ownStripe ? `Stripe${u.ownStripe.mode === 'live' ? '' : ' (test)'}` : '',
+        lastDelivery: mine.map((h) => h.createdAt).sort().pop() || null,
+      };
+    })
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const nameOf = Object.fromEntries(users.map((u) => [u.id, u.name || u.email]));
+  const recent = hs
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .slice(0, 30)
+    .map((h) => ({ project: h.project, client: h.clientName, freelancer: nameOf[h.ownerId] || '?', amount: h.amount, currency: h.currency, status: h.status, method: h.payment?.method || '', createdAt: h.createdAt, files: (h.finals || []).length }));
+  const paidReal = hs.filter((h) => h.payment && h.payment.method !== 'demo' && h.payment.method !== 'stripe-test');
+  const volume = {};
+  for (const h of paidReal) volume[h.currency] = (volume[h.currency] || 0) + (h.amount || 0);
+  return {
+    totals: {
+      users: users.length,
+      new7: users.filter((u) => since(u.createdAt, 7)).length,
+      new30: users.filter((u) => since(u.createdAt, 30)).length,
+      verified: users.filter((u) => u.verified).length,
+      active7: new Set(hs.filter((h) => since(h.createdAt, 7)).map((h) => h.ownerId)).size,
+      deliveries: hs.length,
+      deliveries7: hs.filter((h) => since(h.createdAt, 7)).length,
+      paid: paidReal.length,
+      waiting: hs.filter((h) => h.status === 'awaiting_payment').length,
+      withPayments: users.filter((u) => u.payMethods?.text || u.ownStripe).length,
+    },
+    volume,
+    people,
+    recent,
+  };
+}
+
 async function route(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname;
@@ -500,6 +551,11 @@ async function dashboard(req, env, ctx, { url, db, files, b2, storeOf, BASE_URL,
   if (GET && p === '/deliveries/new') return html(200, dash.newDelivery(await ctxFor(), {}));
   if (GET && p === '/clients') return html(200, dash.clients(await ctxFor()));
   if (GET && p === '/payments') return html(200, dash.payments(await ctxFor()));
+  if (GET && p === '/admin') {
+    const c = await ctxFor();
+    if (!c.isAdmin) return html(404, dash.notFound(c));
+    return html(200, dash.adminPage(c, await adminData(env)));
+  }
   if (GET && p === '/waitlist') {
     const c = await ctxFor();
     return c.isAdmin ? html(200, dash.waitlistPage(c)) : html(404, dash.notFound(c));
