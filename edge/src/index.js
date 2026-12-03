@@ -3,6 +3,7 @@
 //   pay.haldo.app        client links (/h/...), watermarked previews, Stripe webhook
 // Same pages as the Node server (lib/views.js, lib/dash.js); storage is D1 + Supabase.
 import views from '../../lib/views.js';
+import soon from '../../lib/soon.js';
 import dash from '../../lib/dash.js';
 import roles from '../../lib/roles.js';
 import validate from '../../lib/validate.js';
@@ -152,7 +153,30 @@ async function adminData(env) {
   };
 }
 
+const { comingSoonPage } = soon;
+// While Haldo is paused (MAINTENANCE = "on" in wrangler.toml), every page shows "coming soon".
+// The form on it adds the email to the same early-access list as haldo.app.
+const SOON_ICONS = `<link rel="icon" href="https://haldo.app/favicon.ico?v=1" sizes="any"><link rel="icon" type="image/png" sizes="192x192" href="https://haldo.app/favicon-192.png?v=1"><link rel="apple-touch-icon" href="https://haldo.app/apple-touch-icon.png?v=1">`;
+async function comingSoon(req, env) {
+  const p = new URL(req.url).pathname;
+  if (p === '/healthz') return new Response('ok (coming soon mode)');
+  if (p === '/waitlist' && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    const email = String(body.email || '').trim().toLowerCase();
+    if (body.company) return json(200, { ok: true }); // bots fill the hidden field
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(400, { error: 'Enter a valid email address.' });
+    const key = `email:${email}`;
+    if (env.WAITLIST && !(await env.WAITLIST.get(key))) await env.WAITLIST.put(key, JSON.stringify({ email, at: new Date().toISOString(), country: req.cf?.country || null }));
+    return json(200, { ok: true });
+  }
+  return new Response(comingSoonPage({ icons: SOON_ICONS }), {
+    status: 503,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '86400', 'x-robots-tag': 'noindex' },
+  });
+}
+
 async function route(req, env, ctx) {
+  if (env.MAINTENANCE === 'on') return comingSoon(req, env);
   const url = new URL(req.url);
   const p = url.pathname;
   const db = withNotes(makeDb(env.DB), env);

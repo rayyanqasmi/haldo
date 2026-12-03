@@ -38,6 +38,14 @@ const head = `<!doctype html>
 <style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 `;
 page = head + page.replace('</style>', '</style>\n</head><body>') + '\n</body></html>\n';
+
+// While Haldo is paused, haldo.app shows a "coming soon" page instead of the full site.
+// Set this to false (then run `npm run site`) to bring the full site back.
+const SOON = true;
+if (SOON) {
+  const icons = head.match(/<link rel="(icon|apple-touch-icon)"[^>]*>/g).join('\n');
+  page = require('../lib/soon.js').comingSoonPage({ icons });
+}
 fs.writeFileSync(path.join(OUT, 'index.html'), page);
 
 // Icons and share image

@@ -29,6 +29,8 @@ SUPABASE_URL = "https://deogpiomtgydybquavfs.supabase.co"
 SUPABASE_BUCKET = "haldo"
 STRIPE_PLATFORM_COUNTRY = "US"
 UNPAID_LIMIT = "5"
+# "on" = every page on the app shows "coming soon" (Haldo is paused). Remove or set "off" to bring it back.
+MAINTENANCE = "on"
 # Files for new deliveries: Backblaze B2 (EU Central). Keys are secrets: B2_KEY_ID, B2_APP_KEY.
 B2_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"
 B2_BUCKET = "haldo-app-files"
